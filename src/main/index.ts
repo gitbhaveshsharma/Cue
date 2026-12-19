@@ -188,6 +188,10 @@ function createOverlay(): void {
       sandbox: true,
     },
   });
+  
+  // Set window level to stay above fullscreen applications
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  
   // Keep the overlay off the taskbar both at creation and after native handle setup.
   overlay.setSkipTaskbar(true);
   overlay.setMenu(null);
@@ -213,9 +217,16 @@ function createOverlay(): void {
   });
   overlay.on('show', () => {
     keepOverlayOffTaskbar();
+    overlay?.setAlwaysOnTop(true, 'screen-saver');
     setState({ visible: true });
   });
   overlay.on('hide', () => setState({ visible: false }));
+  overlay.on('blur', () => {
+    // Re-assert always on top when losing focus to stay above fullscreen apps
+    if (overlay && !overlay.isDestroyed()) {
+      overlay.setAlwaysOnTop(true, 'screen-saver');
+    }
+  });
   overlay.on('ready-to-show', () => showOverlay());
 
   const target = overlay;

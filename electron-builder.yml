@@ -1,5 +1,5 @@
-appId: com.screenhelper.overlay
-productName: Screen Helper
+appId: com.cue.overlay
+productName: Cue
 directories:
   output: release
   buildResources: build-resources
@@ -8,6 +8,7 @@ asar: false
 files:
   - dist/**/*
   - package.json
+  - node_modules/**/*
 win:
   icon: build-resources/icon.ico
   target:
@@ -20,6 +21,6 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Screen Helper
+  shortcutName: Cue
   installerIcon: build-resources/icon.ico
   uninstallerIcon: build-resources/icon.ico
