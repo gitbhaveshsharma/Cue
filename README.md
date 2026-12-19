@@ -1,4 +1,8 @@
-# Overlay Helper (Windows starter)
+# Cue
+
+**Screen Helper** — A Windows desktop overlay with capture exclusion, voice transcription, and AI chat integration.
+
+![Cue Logo](build-resources/logo.svg)
 
 ## Windows application
 
@@ -10,9 +14,9 @@ This uses exact transcript IDs. A new recording receives a new ID even if someon
 
 Run `npm run test:transcript-dedup` to verify the behavior with a simulated provider.
 
-Run `release/Screen Helper Setup 0.1.3.exe` to install Screen Helper. The installer creates Start menu and desktop shortcuts. After installation, launch it from either shortcut. Node.js and the source folder are not needed to run it.
+Run `release/Cue Setup 0.1.3.exe` to install Cue. The installer creates Start menu and desktop shortcuts. After installation, launch it from either shortcut. Node.js and the source folder are not needed to run it.
 
-For a no-install option, run `release/Screen Helper 0.1.3.exe`. Both builds are for 64-bit Windows. The executables are unsigned, so Windows may display a publisher warning.
+For a no-install option, run `release/Cue 0.1.3.exe`. Both builds are for 64-bit Windows. The executables are unsigned, so Windows may display a publisher warning.
 
 Quit an existing instance before starting the installed or portable version. Settings and encrypted keys use the existing Electron userData location under `%APPDATA%\screen-helper-overlay`.
 
@@ -24,7 +28,7 @@ Voice capture uses silence-based segmentation with voice activity detection (VAD
 
 Consecutive transcript lines from the same speaker within 4 seconds are joined for chat submission, so a question split by a brief pause is sent as one complete thought.
 
-The overlay is excluded from the Windows taskbar. Reopen Screen Helper from Start to show the running instance and restore mouse interaction. Use the overlay's Quit button to exit.
+The overlay is excluded from the Windows taskbar. Reopen Cue from Start to show the running instance and restore mouse interaction. Use the overlay's Quit button to exit.
 
 ## Requirements
 
@@ -104,7 +108,7 @@ The phone remote has Transcript and Chat tabs, listening start/stop, Ask AI, liv
 | `Ctrl+4` | Toggle listening |
 | `Ctrl+5` | Capture OCR |
 
-Shortcuts work only while Screen Helper has keyboard focus. No system-wide shortcuts are registered. Reopen Screen Helper from Start to restore a hidden or click-through overlay. Customize the `shortcuts`, `voice.toggleHotkey` and `ocr.hotkey` settings, then restart. Empty values disable a shortcut.
+Shortcuts work only while Cue has keyboard focus. No system-wide shortcuts are registered. Reopen Cue from Start to restore a hidden or click-through overlay. Customize the `shortcuts`, `voice.toggleHotkey` and `ocr.hotkey` settings, then restart. Empty values disable a shortcut.
 
 When click-through is enabled, mouse events pass to the underlying window and the overlay cannot be dragged. Toggle it off to move or resize the overlay. Drag the overlay by its title bar.
 
@@ -164,7 +168,7 @@ Capture protection must be enabled before OCR. Windows and Electron capture beha
 
 ### Manual OCR test plan
 
-1. Show a page with plain text, focus the overlay and press Ctrl+Shift+F8. Confirm the text appears in the editable draft within a few seconds after worker warm-up. Edit it and send to AI.
+1. Show a page with plain text, focus the overlay and press Ctrl+5. Confirm the text appears in the editable draft within a few seconds after worker warm-up. Edit it and send to AI.
 2. Open a dark-theme code editor. Capture with invert off and on, keeping other settings fixed. Compare accuracy and indentation and record which works better on your display.
 3. Use two monitors at 100% and 150% scaling. Move the cursor between them and verify each capture reads the corresponding display.
 4. Keep the overlay visible over distinctive text. Confirm its own labels are absent from OCR results.
@@ -190,15 +194,18 @@ Capture protection must be enabled before OCR. Windows and Electron capture beha
 ## Verification checklist
 
 1. Start the app locally. Confirm the panel is visible and stays above ordinary windows.
-2. Focus the overlay and press `Ctrl+Shift+F9` to hide it. Reopen Screen Helper from Start to restore it.
-3. Focus the overlay and press `Ctrl+Shift+F6`. Confirm clicks pass through. Reopen Screen Helper from Start to restore interaction.
+2. Focus the overlay and press `Ctrl+2` to hide it. Reopen Cue from Start to restore it.
+3. Focus the overlay and press `Ctrl+1`. Confirm clicks pass through. Reopen Cue from Start to restore interaction.
 4. Move opacity from 100% down and confirm the local underlying app remains visible through the panel.
 5. Open phone pairing, scan the QR from a phone on the same Wi-Fi, send a message, and move the phone range slider. Stop pairing and confirm the phone no longer reaches the bridge.
 6. Capture a screenshot with Snipping Tool / Print Screen and use Chrome's `getDisplayMedia` screen or window capture. Confirm whether the overlay is omitted for each capture path on your machine.
 7. Repeat in the actual meeting or sharing app and with the window-sharing mode you intend to use. The result is capture-path specific.
 8. Test with multiple monitors and mixed scaling (for example 100% and 150%), including moving/resizing the overlay between monitors.
-9. With a meeting app focused, press the shortcut combinations. Screen Helper should take no action. Configure a duplicate focused shortcut and confirm the overlay reports it on startup.
+9. With a meeting app focused, press the shortcut combinations. Cue should take no action. Configure a duplicate focused shortcut and confirm the overlay reports it on startup.
 10. Configure a valid ElevenLabs key and verify short speech chunks produce transcript lines. Try an invalid/revoked key and confirm the UI reports an authentication error without exposing the key.
 
 The overlay requests capture exclusion as a general Windows feature. Use it in ways permitted by the policies of the apps, meetings, and organizations where you run it.
-# Cue
+
+---
+
+**Cue** — Intelligent screen helper with voice transcription and AI assistance.# Cue

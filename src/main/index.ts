@@ -17,7 +17,7 @@ import { shortcutBindings, type AppSettings } from '../shared/settings';
 import { matchesLocalShortcut, parseLocalShortcut } from './services/localShortcuts';
 
 // Keep the installed app using the same settings and secret store as development.
-app.setName('screen-helper-overlay');
+app.setName('cue');
 const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) app.quit();
 app.on('second-instance', () => restoreOverlay());

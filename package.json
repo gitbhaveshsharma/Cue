@@ -1,8 +1,8 @@
 {
-  "name": "screen-helper-overlay",
+  "name": "cue",
   "version": "0.1.3",
   "private": true,
-  "description": "A Windows desktop overlay starter with capture exclusion and click-through controls.",
+  "description": "Cue - Screen Helper with voice transcription and AI chat integration",
   "main": "dist/main/index.js",
   "scripts": {
     "predev": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json",
