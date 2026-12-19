@@ -1,6 +1,6 @@
 {
   "name": "cue",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Cue - Screen Helper with voice transcription and AI chat integration",
   "main": "dist/main/index.js",
