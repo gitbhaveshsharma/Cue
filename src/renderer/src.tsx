@@ -43,6 +43,12 @@ function App() {
   const [qrData, setQrData] = useState('');
   const [phoneError, setPhoneError] = useState('');
   const [phonePanelOpen, setPhonePanelOpen] = useState(false);
+  const [settingsPanelOpen, setSettingsPanelOpen] = useState(false);
+  const [apiKeys, setApiKeys] = useState<Array<{ name: string; label: string; value: string }>>([]);
+  const [editingKey, setEditingKey] = useState<{ name: string; label: string; value: string } | null>(null);
+  const [keyInput, setKeyInput] = useState('');
+  const [keyVerifying, setKeyVerifying] = useState(false);
+  const [keyError, setKeyError] = useState('');
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [activeTab, setActiveTab] = useState<'transcript' | 'chat'>('transcript');
   const activeTabRef = useRef(activeTab);
@@ -191,6 +197,62 @@ function App() {
     } catch (error) {
       setPhoneError(error instanceof Error ? error.message : String(error));
       setPhonePanelOpen(true);
+    }
+  }
+
+  async function toggleSettingsPanel(): Promise<void> {
+    if (settingsPanelOpen) {
+      setSettingsPanelOpen(false);
+      setEditingKey(null);
+      setKeyInput('');
+      setKeyError('');
+      return;
+    }
+    try {
+      const keys = await window.overlay.getApiKeys();
+      setApiKeys(keys);
+      setSettingsPanelOpen(true);
+    } catch (error) {
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'Could not load API keys.', kind: 'error', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    }
+  }
+
+  function startEditKey(key: typeof apiKeys[0]): void {
+    setEditingKey(key);
+    setKeyInput('');
+    setKeyError('');
+  }
+
+  async function saveKey(): Promise<void> {
+    if (!editingKey || !keyInput.trim()) return;
+    setKeyVerifying(true);
+    setKeyError('');
+    
+    try {
+      const verifyResult = await window.overlay.verifyApiKey(editingKey.name, keyInput.trim());
+      if (!verifyResult.valid) {
+        setKeyError(verifyResult.error || 'Invalid API key');
+        setKeyVerifying(false);
+        return;
+      }
+      
+      const saveResult = await window.overlay.saveApiKey(editingKey.name, keyInput.trim());
+      if (!saveResult.success) {
+        setKeyError(saveResult.error || 'Failed to save key');
+        setKeyVerifying(false);
+        return;
+      }
+      
+      const keys = await window.overlay.getApiKeys();
+      setApiKeys(keys);
+      setEditingKey(null);
+      setKeyInput('');
+      setKeyError('');
+    } catch (error) {
+      setKeyError(error instanceof Error ? error.message : 'Save failed');
+    } finally {
+      setKeyVerifying(false);
     }
   }
 
@@ -383,6 +445,35 @@ function App() {
         <button className="stop-phone" onClick={() => void stopPhone()}>Stop pairing</button>
       </aside>}
 
+      {settingsPanelOpen && <aside className="phone-popover settings-panel">
+        <div className="popover-heading"><strong>API Keys</strong><button onClick={() => setSettingsPanelOpen(false)} aria-label="Close settings">×</button></div>
+        {editingKey ? (
+          <div className="key-edit">
+            <label><strong>{editingKey.label}</strong></label>
+            <input type="password" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="Enter API key" autoFocus />
+            {keyError && <p className="error-text">{keyError}</p>}
+            <div className="key-actions">
+              <button onClick={() => { setEditingKey(null); setKeyInput(''); setKeyError(''); }}>Cancel</button>
+              <button onClick={() => void saveKey()} disabled={!keyInput.trim() || keyVerifying}>
+                {keyVerifying ? 'Verifying...' : 'Save'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="key-list">
+            {apiKeys.map((key) => (
+              <div key={key.name} className="key-item">
+                <div className="key-info">
+                  <strong>{key.label}</strong>
+                  <span>{key.value || 'Not set'}</span>
+                </div>
+                <button onClick={() => startEditKey(key)}>{key.value ? 'Update' : 'Add'}</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </aside>}
+
       {confirmDisable && <div className="confirm-backdrop">
         <section className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-copy">
           <strong id="confirm-title">Turn off capture protection?</strong>
@@ -401,6 +492,7 @@ function App() {
             onChange={(event) => void window.overlay.setOpacity(Number(event.target.value))} /></label>
           <button className="phone-button" disabled={ocrBusy} onClick={() => void window.overlay.captureOcr()}>{ocrBusy ? 'Reading…' : 'OCR'}</button>
           <button className={`phone-button ${state.phoneEnabled ? 'active' : ''}`} onClick={() => void togglePhonePanel()} aria-label="Phone pairing">Phone</button>
+          <button className={`phone-button ${settingsPanelOpen ? 'active' : ''}`} onClick={() => void toggleSettingsPanel()} aria-label="Settings">⚙</button>
         </div>
         <div className="shortcut-label">Shortcuts · overlay focused</div>
         {shortcuts && <div className="shortcut-hints">

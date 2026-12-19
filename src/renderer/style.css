@@ -116,3 +116,17 @@ button, input { font: inherit; color: inherit; }
 .transcript-line.partial { border-color: rgba(255,165,100,.15); background: rgba(255,165,100,.025); }
 .reason-marker { display: inline-block; padding: 1px 4px; border-radius: 3px; background: rgba(255,165,100,.12); color: #ffb57a; font-size: 7px; font-weight: 500; text-transform: lowercase; }
 .turn-off-protection { border: 0; background: #39414e; color: #f0f2f5; }
+.settings-panel { max-height: 420px; overflow-y: auto; }
+.key-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.key-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; background: rgba(255,255,255,.04); }
+.key-info { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.key-info strong { font-size: 10px; color: #e3e9ee; }
+.key-info span { font-size: 9px; color: #8793a2; font-family: monospace; }
+.key-item button { padding: 5px 10px; border: 1px solid rgba(255,255,255,.15); border-radius: 6px; background: rgba(255,255,255,.06); color: #d9dfe7; font-size: 9px; white-space: nowrap; }
+.key-edit { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.key-edit label { font-size: 10px; color: #e3e9ee; }
+.key-edit input { width: 100%; padding: 8px; border: 1px solid rgba(255,255,255,.15); border-radius: 6px; background: #1a2029; color: #f2f5f8; font-size: 10px; font-family: monospace; }
+.key-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.key-actions button { padding: 6px 12px; border: 1px solid rgba(255,255,255,.15); border-radius: 6px; background: rgba(255,255,255,.06); color: #d9dfe7; font-size: 10px; }
+.key-actions button:last-child { background: #40d293; color: #082016; border: 0; }
+.key-actions button:disabled { opacity: 0.5; }

@@ -1,4 +1,4 @@
-import type { OverlayState, PhonePairing, RemoteAction } from '../preload';
+import type { OverlayState, PhonePairing, RemoteAction, ApiKeyConfig } from '../preload';
 import type { AudioChunk, ChatQuota, PublicAppEvent, RendererSegment, VoiceState, VoiceUiSettings } from '../shared/voiceProtocol';
 import type { ShortcutBindings, VoiceCaptureSettings } from '../shared/settings';
 
@@ -32,6 +32,9 @@ declare global {
       reportFlushComplete(): void;
       sendChat(text: string): void;
       getChatQuota(): Promise<ChatQuota | null>;
+      getApiKeys(): Promise<ApiKeyConfig[]>;
+      saveApiKey(name: string, value: string): Promise<{ success: boolean; error?: string }>;
+      verifyApiKey(name: string, value: string): Promise<{ valid: boolean; error?: string }>;
       onAppEvent(listener: (event: PublicAppEvent) => void): () => void;
     };
     __overlayVoiceStart?: (settings: VoiceCaptureSettings) => void;

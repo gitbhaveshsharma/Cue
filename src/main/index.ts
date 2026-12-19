@@ -423,6 +423,68 @@ ipcMain.handle('phone:start', async (event): Promise<PhonePairing> => {
     () => chatService?.isConfigured() ?? Promise.resolve(false),
     () => ocrService?.snapshot ?? { busy: false, result: null, notice: 'OCR is unavailable.' },
     () => chatService?.chatFocus ?? null,
+    async () => {
+      if (!settingsStore || !secretStore) return [];
+      const settings = settingsStore.current;
+      const keys = [
+        { name: settings.voice.apiKeyName, label: 'Voice (ElevenLabs/STT)', value: '' },
+        { name: settings.chat.apiKeyName, label: 'Chat (Groq/LLM)', value: '' },
+      ];
+      for (const key of keys) {
+        try {
+          const stored = await secretStore.get(key.name);
+          if (stored) key.value = '••••••••';
+        } catch { /* key not set */ }
+      }
+      return keys;
+    },
+    async (name: string, value: string) => {
+      if (!secretStore) return { success: false, error: 'Secret store unavailable' };
+      try {
+        await secretStore.set(name, value);
+        return { success: true };
+      } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : 'Save failed' };
+      }
+    },
+    async (name: string, value: string) => {
+      if (!settingsStore) return { valid: false, error: 'Settings unavailable' };
+      try {
+        const settings = settingsStore.current;
+        if (name === settings.voice.apiKeyName) {
+          const testAudio = new Uint8Array(100);
+          const form = new FormData();
+          form.append('file', new Blob([testAudio], { type: 'audio/webm' }), 'test.webm');
+          form.append('model', settings.voice.model);
+          const endpoint = settings.voice.provider === 'elevenlabs'
+            ? new URL('v1/speech-to-text', settings.voice.baseUrl).toString()
+            : new URL('audio/transcriptions', settings.voice.baseUrl).toString();
+          const headers = settings.voice.provider === 'elevenlabs'
+            ? { 'xi-api-key': value }
+            : { 'Authorization': `Bearer ${value}` };
+          const response = await fetch(endpoint, { method: 'POST', headers, body: form, signal: AbortSignal.timeout(10000) });
+          if (response.status === 401 || response.status === 403) return { valid: false, error: 'Invalid API key' };
+          if (response.status === 402) return { valid: false, error: 'Insufficient credits' };
+          return { valid: true };
+        }
+        if (name === settings.chat.apiKeyName) {
+          const endpoint = new URL('chat/completions', settings.chat.baseUrl).toString();
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${value}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model: settings.chat.model, messages: [{ role: 'user', content: 'test' }], max_completion_tokens: 1, stream: false }),
+            signal: AbortSignal.timeout(10000),
+          });
+          if (response.status === 401 || response.status === 403) return { valid: false, error: 'Invalid API key' };
+          if (response.status === 402) return { valid: false, error: 'Insufficient credits' };
+          return { valid: true };
+        }
+        return { valid: false, error: 'Unknown key type' };
+      } catch (error) {
+        return { valid: false, error: error instanceof Error ? error.message : 'Verification failed' };
+      }
+    },
+    () => chatService?.latestQuota ?? null,
   );
   if (!phoneBridge) throw new Error('Voice services are not ready for phone pairing.');
   try {
@@ -561,6 +623,112 @@ app.whenReady().then(async () => {
   settingsStore = new SettingsStore();
   const settings = await settingsStore.load();
   secretStore = new SecretStore();
+
+  // Register API key management handlers after stores are initialized
+  ipcMain.handle('settings:get-api-keys', async (event) => {
+    if (!isTrustedOverlaySender(event) || !secretStore || !settingsStore) throw new Error('Untrusted IPC sender');
+    const settings = settingsStore.current;
+    const keys = [
+      { name: settings.voice.apiKeyName, label: 'Voice (ElevenLabs/STT)', value: '' },
+      { name: settings.chat.apiKeyName, label: 'Chat (Groq/LLM)', value: '' },
+    ];
+    for (const key of keys) {
+      try {
+        const stored = await secretStore.get(key.name);
+        if (stored) key.value = '••••••••';
+      } catch { /* key not set */ }
+    }
+    return keys;
+  });
+
+  ipcMain.handle('settings:save-api-key', async (event, name: unknown, value: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof name !== 'string' || typeof value !== 'string') {
+      throw new Error('Invalid API key data');
+    }
+    if (!secretStore) throw new Error('Secret store unavailable');
+    try {
+      await secretStore.set(name, value);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Save failed' };
+    }
+  });
+
+  ipcMain.handle('settings:verify-api-key', async (event, name: unknown, value: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof name !== 'string' || typeof value !== 'string') {
+      throw new Error('Invalid API key data');
+    }
+    if (!settingsStore) throw new Error('Settings unavailable');
+    
+    try {
+      const settings = settingsStore.current;
+      
+      // Verify based on key name
+      if (name === settings.voice.apiKeyName) {
+        // Test STT endpoint
+        const testAudio = new Uint8Array(100); // Minimal audio data
+        const form = new FormData();
+        form.append('file', new Blob([testAudio], { type: 'audio/webm' }), 'test.webm');
+        form.append('model', settings.voice.model);
+        
+        const endpoint = settings.voice.provider === 'elevenlabs'
+          ? new URL('v1/speech-to-text', settings.voice.baseUrl).toString()
+          : new URL('audio/transcriptions', settings.voice.baseUrl).toString();
+        
+        const headers = settings.voice.provider === 'elevenlabs'
+          ? { 'xi-api-key': value }
+          : { 'Authorization': `Bearer ${value}` };
+        
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          body: form,
+          signal: AbortSignal.timeout(10000),
+        });
+        
+        if (response.status === 401 || response.status === 403) {
+          return { valid: false, error: 'Invalid API key' };
+        }
+        if (response.status === 402) {
+          return { valid: false, error: 'Insufficient credits' };
+        }
+        // Any other error (like invalid audio) means the key itself is valid
+        return { valid: true };
+      }
+      
+      if (name === settings.chat.apiKeyName) {
+        // Test chat endpoint
+        const endpoint = new URL('chat/completions', settings.chat.baseUrl).toString();
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${value}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: settings.chat.model,
+            messages: [{ role: 'user', content: 'test' }],
+            max_completion_tokens: 1,
+            stream: false,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        
+        if (response.status === 401 || response.status === 403) {
+          return { valid: false, error: 'Invalid API key' };
+        }
+        if (response.status === 402) {
+          return { valid: false, error: 'Insufficient credits' };
+        }
+        return { valid: true };
+      }
+      
+      return { valid: false, error: 'Unknown key type' };
+    } catch (error) {
+      return { valid: false, error: error instanceof Error ? error.message : 'Verification failed' };
+    }
+  });
+
   if (process.argv.includes('--seed-groq-key')) {
     if (!process.env.GROQ_API_KEY || !await safeStorage.isAsyncEncryptionAvailable()) {
       app.exit(1);

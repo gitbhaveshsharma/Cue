@@ -11,6 +11,12 @@ export type OverlayState = {
   phoneEnabled: boolean;
 };
 
+export type ApiKeyConfig = {
+  name: string;
+  label: string;
+  value: string;
+};
+
 export type PhonePairing = { url: string; host: string };
 export type RemoteAction = { type: 'scrollTo'; progress: number; view: 'transcript' | 'chat' } | { type: 'message'; text: string; forAi: boolean } | { type: 'toggleListening' } | { type: 'askAI' };
 
@@ -42,6 +48,9 @@ const overlayApi = {
   reportFlushComplete: (): void => ipcRenderer.send('voice:flush-complete'),
   sendChat: (text: string): void => ipcRenderer.send('chat:send', text),
   getChatQuota: (): Promise<ChatQuota | null> => ipcRenderer.invoke('chat:get-quota'),
+  getApiKeys: (): Promise<ApiKeyConfig[]> => ipcRenderer.invoke('settings:get-api-keys'),
+  saveApiKey: (name: string, value: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('settings:save-api-key', name, value),
+  verifyApiKey: (name: string, value: string): Promise<{ valid: boolean; error?: string }> => ipcRenderer.invoke('settings:verify-api-key', name, value),
   onAppEvent: (listener: (event: PublicAppEvent) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, appEvent: PublicAppEvent) => listener(appEvent);
     ipcRenderer.on('app:event', handler);

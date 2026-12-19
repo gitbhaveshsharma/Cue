@@ -45,6 +45,16 @@ export class SecretStore {
     return null;
   }
 
+  async set(name: string, value: string): Promise<void> {
+    const secrets = await this.readSecrets();
+    if (await safeStorage.isAsyncEncryptionAvailable()) {
+      secrets[name] = (await safeStorage.encryptStringAsync(value)).toString('base64');
+      await this.writeSecrets(secrets);
+    } else {
+      throw new Error('Encryption not available');
+    }
+  }
+
   private async readSecrets(): Promise<EncryptedSecretMap> {
     if (this.cache) return this.cache;
     try {
