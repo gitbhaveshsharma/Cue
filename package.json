@@ -1,0 +1,40 @@
+{
+  "name": "screen-helper-overlay",
+  "version": "0.1.3",
+  "private": true,
+  "description": "A Windows desktop overlay starter with capture exclusion and click-through controls.",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "predev": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json",
+    "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on tcp:127.0.0.1:5173 && cross-env OVERLAY_DEV_SERVER=http://127.0.0.1:5173 electron .\"",
+    "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json && vite build",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit && tsc -p tsconfig.json",
+    "start": "electron .",
+    "test:transcript-dedup": "tsc -p tsconfig.main.json && node --test scripts/test-transcript-dedup.cjs",
+    "test:shortcuts": "tsc -p tsconfig.main.json && node --test scripts/test-local-shortcuts.cjs",
+    "build:win": "npm run build && electron-builder --win --x64 --publish never",
+    "build:win:dir": "npm run build && electron-builder --win --x64 --dir --publish never"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tesseract.js": "^7.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.0.0",
+    "@types/node": "^24.0.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "concurrently": "^9.2.0",
+    "cross-env": "^10.0.0",
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0",
+    "wait-on": "^8.0.0"
+  }
+}

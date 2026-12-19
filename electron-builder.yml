@@ -1,0 +1,25 @@
+appId: com.screenhelper.overlay
+productName: Screen Helper
+directories:
+  output: release
+  buildResources: build-resources
+# Tesseract uses Node worker threads and local language files.
+asar: false
+files:
+  - dist/**/*
+  - package.json
+win:
+  icon: build-resources/icon.ico
+  target:
+    - target: nsis
+      arch: x64
+    - target: portable
+      arch: x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Screen Helper
+  installerIcon: build-resources/icon.ico
+  uninstallerIcon: build-resources/icon.ico
