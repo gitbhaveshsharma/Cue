@@ -7,7 +7,7 @@ button, input { font: inherit; color: inherit; }
 .panel.click-through, .panel.click-through * { cursor: default !important; }
 .panel.click-through .header { -webkit-app-region: no-drag; }
 .header { height: 58px; flex: 0 0 58px; display: flex; align-items: center; gap: 10px; padding: 0 15px; border-bottom: 1px solid rgba(255,255,255,.08); -webkit-app-region: drag; }
-.brand-mark { width: 30px; height: 30px; display: grid; place-items: center; flex: 0 0 30px; border-radius: 9px; background: #42d494; color: #082016; font-weight: 800; }
+.brand-mark { width: 30px; height: 30px; display: grid; place-items: center; flex: 0 0 30px; border-radius: 9px; }
 .brand-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; }
 .brand-copy strong { font-size: 12px; font-weight: 650; }
 .brand-copy span { color: #8792a1; font-size: 9px; }

@@ -222,13 +222,92 @@ function App() {
   return (
     <main className={`panel ${state.clickThrough ? 'click-through' : ''}`}>
       <header className="header">
-        <div className="brand-mark" aria-hidden="true">O</div>
+        <svg className="brand-mark" viewBox="0 0 256 256" width="30" height="30" fill="none" aria-label="Cue fox mascot">
+          <defs>
+            <radialGradient id="fur-main" cx="44%" cy="28%" r="72%">
+              <stop offset="0%" stopColor="#4DFF9F"/>
+              <stop offset="48%" stopColor="#22C973"/>
+              <stop offset="100%" stopColor="#118248"/>
+            </radialGradient>
+            <radialGradient id="fur-body" cx="45%" cy="25%" r="75%">
+              <stop offset="0%" stopColor="#3FE88E"/>
+              <stop offset="55%" stopColor="#1DB566"/>
+              <stop offset="100%" stopColor="#0E6F3D"/>
+            </radialGradient>
+            <radialGradient id="cream-soft" cx="50%" cy="32%" r="72%">
+              <stop offset="0%" stopColor="#FFFFFF"/>
+              <stop offset="68%" stopColor="#ECF4EF"/>
+              <stop offset="100%" stopColor="#C6D6CE"/>
+            </radialGradient>
+            <linearGradient id="ear-inner" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#E7F2EC"/>
+              <stop offset="100%" stopColor="#B9CCC2"/>
+            </linearGradient>
+            <linearGradient id="hp-shell" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#2C3D36"/>
+              <stop offset="50%" stopColor="#101815"/>
+              <stop offset="100%" stopColor="#050807"/>
+            </linearGradient>
+            <radialGradient id="eye-warm" cx="45%" cy="55%" r="55%">
+              <stop offset="0%" stopColor="#52260F"/>
+              <stop offset="58%" stopColor="#1E0E06"/>
+              <stop offset="100%" stopColor="#080504"/>
+            </radialGradient>
+            <radialGradient id="floor-shadow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#22FF88" stopOpacity="0.28"/>
+              <stop offset="100%" stopColor="#22FF88" stopOpacity="0"/>
+            </radialGradient>
+            <filter id="neon-glow" x="-60%" y="-60%" width="220%" height="220%">
+              <feGaussianBlur stdDeviation="2.6" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+          </defs>
+          <ellipse cx="128" cy="222" rx="72" ry="12" fill="url(#floor-shadow)"/>
+          <g>
+            <path d="M150 202 C176 218 214 206 213 176 C212 162 204 150 198 152 C188 155 170 166 154 176 Z" fill="url(#fur-body)"/>
+            <path d="M198 152 C189 155 179 160 172 166 C177 166 181 171 183 173 C188 170 194 173 196 177 C200 175 206 180 208 186 C211 182 213 178 213 173 C212 161 205 150 198 152 Z" fill="url(#cream-soft)"/>
+          </g>
+          <path d="M74 96 C74 52 182 52 182 96" stroke="#18231F" strokeWidth="11" strokeLinecap="round"/>
+          <path d="M80 90 C84 55 172 55 176 90" stroke="#354A42" strokeWidth="2.5" strokeLinecap="round" opacity="0.7"/>
+          <path d="M98 164 C84 182 78 212 96 220 C112 226 144 226 160 220 C178 212 172 182 158 164 Z" fill="url(#fur-body)"/>
+          <ellipse cx="128" cy="200" rx="22" ry="20" fill="url(#cream-soft)"/>
+          <path d="M111 163 C111 174 118 180 122 174 C124 184 132 184 134 174 C138 180 145 174 145 163 Z" fill="url(#cream-soft)"/>
+          <path d="M96 172 C88 184 92 200 112 200 C119 200 122 192 117 187 C110 181 106 175 104 169 Z" fill="url(#fur-main)"/>
+          <path d="M160 172 C168 184 164 200 144 200 C137 200 134 192 139 187 C146 181 150 175 152 169 Z" fill="url(#fur-main)"/>
+          <ellipse cx="107" cy="218" rx="13" ry="7.5" fill="url(#fur-main)"/>
+          <ellipse cx="149" cy="218" rx="13" ry="7.5" fill="url(#fur-main)"/>
+          <path d="M68 96 C54 68 54 34 68 32 C84 30 108 56 114 78 Z" fill="url(#fur-main)"/>
+          <path d="M72 86 C64 68 65 46 73 45 C82 44 98 62 103 78 Z" fill="url(#ear-inner)"/>
+          <path d="M82 69 C76 68 74 74 79 77 C74 79 76 85 83 84 Z" fill="url(#cream-soft)"/>
+          <path d="M188 96 C202 68 202 34 188 32 C172 30 148 56 142 78 Z" fill="url(#fur-main)"/>
+          <path d="M184 86 C192 68 191 46 183 45 C174 44 158 62 153 78 Z" fill="url(#ear-inner)"/>
+          <path d="M174 69 C180 68 182 74 177 77 C182 79 180 85 173 84 Z" fill="url(#cream-soft)"/>
+          <path d="M128 64 C166 64 190 88 192 114 C194 120 202 126 196 132 C202 138 194 148 178 156 C160 166 142 169 128 169 C114 169 96 166 78 156 C62 148 54 138 60 132 C54 126 62 120 64 114 C66 88 90 64 128 64 Z" fill="url(#fur-main)"/>
+          <path d="M62 134 C58 140 66 149 80 156 C98 165 114 169 128 169 C142 169 158 165 176 156 C190 149 198 140 194 134 C180 126 164 126 150 134 C142 139 135 137 128 134 C121 137 114 139 106 134 C92 126 76 126 62 134 Z" fill="url(#cream-soft)"/>
+          <ellipse cx="66" cy="103" rx="10" ry="18" transform="rotate(14 66 103)" fill="#183326"/>
+          <ellipse cx="60" cy="104" rx="9" ry="16" transform="rotate(14 60 104)" fill="url(#hp-shell)"/>
+          <ellipse cx="190" cy="103" rx="10" ry="18" transform="rotate(-14 190 103)" fill="#183326"/>
+          <ellipse cx="196" cy="104" rx="9" ry="16" transform="rotate(-14 196 104)" fill="url(#hp-shell)"/>
+          <rect x="195" y="97" width="3.6" height="12" rx="1.8" transform="rotate(-14 196.8 103)" fill="#22FF88" filter="url(#neon-glow)"/>
+          <ellipse cx="101" cy="123" rx="10.5" ry="11" fill="url(#eye-warm)"/>
+          <circle cx="104.5" cy="118.5" r="3.4" fill="#FFFFFF"/>
+          <circle cx="97.5" cy="126.5" r="1.4" fill="#D5FFEA" opacity="0.55"/>
+          <ellipse cx="155" cy="123" rx="10.5" ry="11" fill="url(#eye-warm)"/>
+          <circle cx="158.5" cy="118.5" r="3.4" fill="#FFFFFF"/>
+          <circle cx="151.5" cy="126.5" r="1.4" fill="#D5FFEA" opacity="0.55"/>
+          <ellipse cx="128" cy="136.5" rx="7.2" ry="4.8" fill="#0B1310"/>
+          <ellipse cx="126" cy="135" rx="2.4" ry="1.1" fill="#4E665B" opacity="0.65"/>
+          <path d="M117 146.5 C121 151.5 125.5 151 128 145.5 C130.5 151 135 151.5 139 146.5" stroke="#0D1914" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/>
+        </svg>
         <div className="brand-copy">
-          <strong>Overlay</strong>
+          <strong>Cue</strong>
           <span>
             {voiceState.state === 'listening' ? 'Listening' : voiceState.state === 'finishing' ? 'Finishing...' : 'Ready'}
             {voiceState.state === 'listening' && voiceState.speaking && ' · speaking'}
-             · visible locally
+             · Screen Helper
           </span>
           <span className="quota-indicator" title={quotaDescription(chatQuota)}>{quotaLabel(chatQuota)}</span>
         </div>
@@ -328,7 +407,7 @@ function App() {
           {([['Clicks', shortcuts.clickThrough], ['Voice', shortcuts.voice], ['OCR', shortcuts.ocr], ['Hide', shortcuts.hide], ['Quit', shortcuts.quit]] as const)
             .filter(([, key]) => key.trim()).map(([label, key]) => <span key={label}><kbd>{key.replace('Control', 'Ctrl')}</kbd><em>{label}</em></span>)}
         </div>}
-        <div className="shortcut-help">Reopen Screen Helper from Start to restore clicks or show it.
+        <div className="shortcut-help">Reopen Cue from Start to restore clicks or show it.
           <button onClick={() => window.overlay.hide()}>Hide</button>
           <button onClick={() => window.overlay.quit()}>Quit</button>
         </div>
