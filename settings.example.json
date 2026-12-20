@@ -77,5 +77,19 @@
     "retryBaseMs": 500,
     "maxTokens": 1200,
     "historyMaxTurns": 30
+  },
+  "context": {
+    "enabled": true,
+    "text": "",
+    "minWords": 20,
+    "maxWords": 100,
+    "maxChars": 800,
+    "promptTemplate": "SESSION CONTEXT (written by the user, follow it):\n{{context}}\n\nRules: Interpret every question in light of this context. If a term has several meanings (for example index, cache, pool, thread), pick the meaning that fits the context's domain and answer that one; mention another meaning only in one short clause if it could matter. Respect any requested answer length, language and format. If the user's direct message conflicts with the context, follow the direct message.",
+    "useInRetrieval": true,
+    "presets": [],
+    "maxPresets": 5,
+    "activePresetId": "",
+    "hotkey": "",
+    "dismissedPrivacyNotice": false
   }
 }

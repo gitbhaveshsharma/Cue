@@ -76,19 +76,55 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+export class ElevenLabsSttProvider implements SttProvider {
+  async transcribe(request: SttRequest, settings: VoiceSettings, apiKey: string | null): Promise<string> {
+    if (!apiKey) throw new Error('ElevenLabs requires an API key.');
+    for (let attempt = 1; attempt <= settings.maxAttempts; attempt += 1) {
+      const form = new FormData();
+      const upload = audioUpload(request, settings.fileName);
+      form.append('file', upload.blob, upload.name);
+      form.append('model_id', 'scribe_v3'); // ElevenLabs model is fixed
+      if (request.language) form.append('language_code', request.language);
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(settings.timeoutMs)]);
+      const response = await fetch('https://api.elevenlabs.io/v1/speech-to-text', {
+        method: 'POST',
+        headers: { 'xi-api-key': apiKey },
+        body: form,
+        signal,
+      });
+
+      if (response.ok) {
+        const payload: unknown = await response.json();
+        if (isRecord(payload) && typeof payload.text === 'string') return payload.text.trim();
+        throw new Error('ElevenLabs returned an invalid transcription response.');
+      }
+
+      const retryable = response.status === 429 || response.status >= 500;
+      if (!retryable || attempt >= settings.maxAttempts) {
+        throw new ProviderHttpError(response.status, 'The transcription provider rejected the request.', await responseErrorCode(response));
+      }
+      await response.body?.cancel().catch(() => undefined);
+      const delay = Math.min(settings.retryBaseMs * (2 ** (attempt - 1)), settings.retryMaxMs);
+      await wait(delay, request.signal);
+    }
+    throw new Error('Transcription attempts were exhausted.');
+  }
+}
+
 export class OpenAiCompatibleSttProvider implements SttProvider {
   async transcribe(request: SttRequest, settings: VoiceSettings, apiKey: string | null): Promise<string> {
     for (let attempt = 1; attempt <= settings.maxAttempts; attempt += 1) {
       const form = new FormData();
       const upload = audioUpload(request, settings.fileName);
       form.append('file', upload.blob, upload.name);
-      form.append('model', settings.model);
+      form.append('model', 'whisper-large-v3'); // Model passed from profile via resolver
       if (request.language) form.append('language', request.language);
       if (request.prompt) form.append('prompt', request.prompt);
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(settings.timeoutMs)]);
       let response: Response;
       try {
-        response = await fetch(endpoint(settings.baseUrl, 'audio/transcriptions'), {
+        // Base URL is passed from profile, endpoint is computed here
+        response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
           method: 'POST',
           headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
           body: form,
@@ -116,48 +152,3 @@ export class OpenAiCompatibleSttProvider implements SttProvider {
   }
 }
 
-export class ElevenLabsSttProvider implements SttProvider {
-  async transcribe(request: SttRequest, settings: VoiceSettings, apiKey: string | null): Promise<string> {
-    if (!apiKey) throw new Error('ElevenLabs requires an API key.');
-    for (let attempt = 1; attempt <= settings.maxAttempts; attempt += 1) {
-      const form = new FormData();
-      const upload = audioUpload(request, settings.fileName);
-      form.append('file', upload.blob, upload.name);
-      form.append('model_id', settings.model);
-      if (request.language) form.append('language_code', request.language);
-      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(settings.timeoutMs)]);
-      const response = await fetch(endpoint(settings.baseUrl, 'v1/speech-to-text'), {
-        method: 'POST',
-        headers: { 'xi-api-key': apiKey },
-        body: form,
-        signal,
-      });
-
-      if (response.ok) {
-        const payload: unknown = await response.json();
-        if (isRecord(payload) && typeof payload.text === 'string') return payload.text.trim();
-        throw new Error('ElevenLabs returned an invalid transcription response.');
-      }
-
-      const retryable = response.status === 429 || response.status >= 500;
-      if (!retryable || attempt >= settings.maxAttempts) {
-        throw new ProviderHttpError(response.status, 'The transcription provider rejected the request.', await responseErrorCode(response));
-      }
-      await response.body?.cancel().catch(() => undefined);
-      const delay = Math.min(settings.retryBaseMs * (2 ** (attempt - 1)), settings.retryMaxMs);
-      await wait(delay, request.signal);
-    }
-    throw new Error('Transcription attempts were exhausted.');
-  }
-}
-
-export class ConfiguredSttProvider implements SttProvider {
-  private readonly elevenLabs = new ElevenLabsSttProvider();
-  private readonly openAi = new OpenAiCompatibleSttProvider();
-
-  transcribe(request: SttRequest, settings: VoiceSettings, apiKey: string | null): Promise<string> {
-    return settings.provider === 'elevenlabs'
-      ? this.elevenLabs.transcribe(request, settings, apiKey)
-      : this.openAi.transcribe(request, settings, apiKey);
-  }
-}

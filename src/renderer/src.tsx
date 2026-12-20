@@ -44,6 +44,16 @@ function App() {
   const [phoneError, setPhoneError] = useState('');
   const [phonePanelOpen, setPhonePanelOpen] = useState(false);
   const [settingsPanelOpen, setSettingsPanelOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'providers' | 'keys' | 'context'>('providers');
+  const [llmProfiles, setLlmProfiles] = useState<Array<{ id: string; name: string; model: string; active: boolean }>>([]);
+  const [sttProfiles, setSttProfiles] = useState<Array<{ id: string; name: string; model: string; active: boolean }>>([]);
+  const [showAddLlmForm, setShowAddLlmForm] = useState(false);
+  const [showAddSttForm, setShowAddSttForm] = useState(false);
+  const [editingLlmProfile, setEditingLlmProfile] = useState<{ id: string; name: string; model: string; baseUrl: string; maxOutputTokens: number; notes: string } | null>(null);
+  const [editingSttProfile, setEditingSttProfile] = useState<{ id: string; name: string; model: string; baseUrl: string; language: string; notes: string } | null>(null);
+  const [selectedPreset, setSelectedPreset] = useState('');
+  const [newProviderKey, setNewProviderKey] = useState('');
+  const [providerError, setProviderError] = useState('');
   const [apiKeys, setApiKeys] = useState<Array<{ name: string; label: string; value: string }>>([]);
   const [editingKey, setEditingKey] = useState<{ name: string; label: string; value: string } | null>(null);
   const [keyInput, setKeyInput] = useState('');
@@ -51,6 +61,22 @@ function App() {
   const [keyError, setKeyError] = useState('');
   const [confirmDisable, setConfirmDisable] = useState(false);
   const [activeTab, setActiveTab] = useState<'transcript' | 'chat'>('transcript');
+  const [shortcutsExpanded, setShortcutsExpanded] = useState(false);
+  
+  // Context settings state (moved from separate panel to settings panel)
+  const [contextEnabled, setContextEnabled] = useState(true);
+  const [contextText, setContextText] = useState('');
+  const [contextMinWords, setContextMinWords] = useState(20);
+  const [contextMaxWords, setContextMaxWords] = useState(100);
+  const [contextMaxChars, setContextMaxChars] = useState(800);
+  const [contextPresets, setContextPresets] = useState<Array<{ id: string; name: string; text: string }>>([]);
+  const [contextActivePresetId, setContextActivePresetId] = useState('');
+  const [contextError, setContextError] = useState('');
+  const [contextSaving, setContextSaving] = useState(false);
+  const [contextPresetName, setContextPresetName] = useState('');
+  const [contextShowPresetForm, setContextShowPresetForm] = useState(false);
+  const [contextShowPrivacyNotice, setContextShowPrivacyNotice] = useState(false);
+  
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   const [copyStatus, setCopyStatus] = useState('');
@@ -206,14 +232,69 @@ function App() {
       setEditingKey(null);
       setKeyInput('');
       setKeyError('');
+      setContextError('');
+      setContextShowPresetForm(false);
       return;
     }
     try {
       const keys = await window.overlay.getApiKeys();
       setApiKeys(keys);
+      
+      // Load provider data
+      const llmData = await window.overlay.getLlmProviders();
+      setLlmProfiles(llmData.profiles);
+      
+      const sttData = await window.overlay.getSttProviders();
+      setSttProfiles(sttData.profiles);
+      
+      // Load context settings
+      const contextData = await window.overlay.getContext();
+      setContextEnabled(contextData.enabled);
+      setContextText(contextData.text);
+      setContextMinWords(contextData.minWords);
+      setContextMaxWords(contextData.maxWords);
+      setContextMaxChars(contextData.maxChars);
+      setContextPresets(contextData.presets);
+      setContextActivePresetId(contextData.activePresetId);
+      setContextShowPrivacyNotice(!contextData.dismissedPrivacyNotice);
+      
       setSettingsPanelOpen(true);
     } catch (error) {
-      const notice: VoiceNotice = { id: String(Date.now()), text: 'Could not load API keys.', kind: 'error', dismissible: true };
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'Could not load settings.', kind: 'error', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    }
+  }
+
+  async function switchLlmProvider(profileId: string): Promise<void> {
+    try {
+      const result = await window.overlay.switchLlmProvider(profileId);
+      if (result.success) {
+        setLlmProfiles((current) => current.map((p) => ({ ...p, active: p.id === profileId })));
+        const notice: VoiceNotice = { id: String(Date.now()), text: 'LLM provider switched', kind: 'info', dismissible: true };
+        setNotices((current) => [...current, notice].slice(-4));
+      } else {
+        const notice: VoiceNotice = { id: String(Date.now()), text: result.error || 'Switch failed', kind: 'error', dismissible: true };
+        setNotices((current) => [...current, notice].slice(-4));
+      }
+    } catch (error) {
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'Failed to switch LLM provider', kind: 'error', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    }
+  }
+
+  async function switchSttProvider(profileId: string): Promise<void> {
+    try {
+      const result = await window.overlay.switchSttProvider(profileId);
+      if (result.success) {
+        setSttProfiles((current) => current.map((p) => ({ ...p, active: p.id === profileId })));
+        const notice: VoiceNotice = { id: String(Date.now()), text: 'STT provider switched', kind: 'info', dismissible: true };
+        setNotices((current) => [...current, notice].slice(-4));
+      } else {
+        const notice: VoiceNotice = { id: String(Date.now()), text: result.error || 'Switch failed', kind: 'error', dismissible: true };
+        setNotices((current) => [...current, notice].slice(-4));
+      }
+    } catch (error) {
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'Failed to switch STT provider', kind: 'error', dismissible: true };
       setNotices((current) => [...current, notice].slice(-4));
     }
   }
@@ -256,6 +337,118 @@ function App() {
     }
   }
 
+  // Context functions
+  function countContextWords(text: string): number {
+    if (!text || !text.trim()) return 0;
+    const tokens = text.trim().split(/\s+/);
+    return tokens.filter((token) => /[a-zA-Z0-9]/.test(token)).length;
+  }
+
+  async function saveContextText(): Promise<void> {
+    setContextSaving(true);
+    setContextError('');
+    
+    try {
+      const result = await window.overlay.saveContext(contextText);
+      if (!result.success) {
+        setContextError(result.error || 'Save failed');
+        setContextSaving(false);
+        return;
+      }
+      
+      setContextActivePresetId('');
+      setContextError('');
+    } catch (error) {
+      setContextError(error instanceof Error ? error.message : 'Save failed');
+    } finally {
+      setContextSaving(false);
+    }
+  }
+
+  async function toggleContextEnabled(enabled: boolean): Promise<void> {
+    try {
+      const result = await window.overlay.setContextEnabled(enabled);
+      if (result.success) {
+        setContextEnabled(enabled);
+        if (enabled && contextText.trim().length > 0 && !contextShowPrivacyNotice) {
+          const data = await window.overlay.getContext();
+          setContextShowPrivacyNotice(!data.dismissedPrivacyNotice);
+        }
+      } else {
+        const notice: VoiceNotice = { id: String(Date.now()), text: result.error || 'Failed to toggle context', kind: 'error', dismissible: true };
+        setNotices((current) => [...current, notice].slice(-4));
+      }
+    } catch (error) {
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'Failed to toggle context', kind: 'error', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    }
+  }
+
+  async function dismissContextPrivacyNotice(): Promise<void> {
+    try {
+      await window.overlay.dismissContextPrivacyNotice();
+      setContextShowPrivacyNotice(false);
+    } catch {
+      // Ignore error
+    }
+  }
+
+  async function saveContextAsPreset(): Promise<void> {
+    const trimmedName = contextPresetName.trim();
+    if (!trimmedName || !contextText.trim()) return;
+    
+    setContextError('');
+    try {
+      const result = await window.overlay.saveContextPreset(trimmedName, contextText);
+      if (!result.success) {
+        setContextError(result.error || 'Failed to save preset');
+        return;
+      }
+      
+      const data = await window.overlay.getContext();
+      setContextPresets(data.presets);
+      setContextShowPresetForm(false);
+      setContextPresetName('');
+      setContextActivePresetId(result.id || '');
+    } catch (error) {
+      setContextError(error instanceof Error ? error.message : 'Save failed');
+    }
+  }
+
+  async function loadContextPreset(id: string): Promise<void> {
+    try {
+      const result = await window.overlay.loadContextPreset(id);
+      if (!result.success) {
+        setContextError(result.error || 'Failed to load preset');
+        return;
+      }
+      
+      setContextText(result.text || '');
+      setContextActivePresetId(id);
+      setContextError('');
+    } catch (error) {
+      setContextError(error instanceof Error ? error.message : 'Load failed');
+    }
+  }
+
+  async function deleteContextPreset(id: string): Promise<void> {
+    try {
+      const result = await window.overlay.deleteContextPreset(id);
+      if (!result.success) {
+        setContextError(result.error || 'Failed to delete preset');
+        return;
+      }
+      
+      const data = await window.overlay.getContext();
+      setContextPresets(data.presets);
+      if (contextActivePresetId === id) {
+        setContextActivePresetId('');
+      }
+    } catch (error) {
+      setContextError(error instanceof Error ? error.message : 'Delete failed');
+    }
+  }
+
   async function stopPhone(): Promise<void> {
     await window.overlay.stopPhone();
     setPhonePanelOpen(false);
@@ -279,6 +472,227 @@ function App() {
   function dismissNotice(notice: VoiceNotice): void {
     setNotices((current) => current.filter((item) => item.id !== notice.id));
     if (notice.kind === 'consent') void window.overlay.dismissConsentReminder();
+  }
+
+  async function addLlmProvider(): Promise<void> {
+    if (!selectedPreset) return;
+    
+    // Ollama doesn't require an API key
+    const apiKey = selectedPreset === 'ollama' ? '' : newProviderKey.trim();
+    if (selectedPreset !== 'ollama' && !apiKey) {
+      setProviderError('API key is required for this provider');
+      return;
+    }
+    
+    setProviderError('');
+    
+    try {
+      const result = await window.overlay.addLlmProvider(selectedPreset, apiKey);
+      if (!result.success) {
+        setProviderError(result.error || 'Failed to add provider');
+        return;
+      }
+      
+      // Refresh provider list
+      const llmData = await window.overlay.getLlmProviders();
+      setLlmProfiles(llmData.profiles);
+      
+      // Reset form
+      setShowAddLlmForm(false);
+      setSelectedPreset('');
+      setNewProviderKey('');
+      setProviderError('');
+      
+      // Show success notice
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'LLM provider added successfully', kind: 'info', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    } catch (error) {
+      setProviderError(error instanceof Error ? error.message : 'Failed to add provider');
+    }
+  }
+
+  async function addSttProvider(): Promise<void> {
+    const apiKey = newProviderKey.trim();
+    if (!selectedPreset || !apiKey) {
+      setProviderError('Both preset and API key are required');
+      return;
+    }
+    
+    setProviderError('');
+    
+    try {
+      const result = await window.overlay.addSttProvider(selectedPreset, apiKey);
+      if (!result.success) {
+        setProviderError(result.error || 'Failed to add provider');
+        return;
+      }
+      
+      // Refresh provider list
+      const sttData = await window.overlay.getSttProviders();
+      setSttProfiles(sttData.profiles);
+      
+      // Reset form
+      setShowAddSttForm(false);
+      setSelectedPreset('');
+      setNewProviderKey('');
+      setProviderError('');
+      
+      // Show success notice
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'STT provider added successfully', kind: 'info', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    } catch (error) {
+      setProviderError(error instanceof Error ? error.message : 'Failed to add provider');
+    }
+  }
+
+  async function deleteLlmProvider(profileId: string): Promise<void> {
+    if (!confirm('Are you sure you want to delete this provider?')) return;
+    
+    try {
+      const result = await window.overlay.deleteLlmProvider(profileId);
+      if (!result.success) {
+        const errorMsg = result.error || 'Delete failed';
+        console.error('Delete LLM provider failed:', errorMsg);
+        const notice: VoiceNotice = { id: String(Date.now()), text: errorMsg, kind: 'error', dismissible: true };
+        setNotices((current) => [...current, notice].slice(-4));
+        return;
+      }
+      
+      // Refresh provider list
+      const llmData = await window.overlay.getLlmProviders();
+      setLlmProfiles(llmData.profiles);
+      
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'Provider deleted', kind: 'info', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    } catch (error) {
+      console.error('Delete LLM provider exception:', error);
+      const notice: VoiceNotice = { id: String(Date.now()), text: `Failed to delete provider: ${error instanceof Error ? error.message : String(error)}`, kind: 'error', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    }
+  }
+
+  async function deleteSttProvider(profileId: string): Promise<void> {
+    if (!confirm('Are you sure you want to delete this provider?')) return;
+    
+    try {
+      const result = await window.overlay.deleteSttProvider(profileId);
+      if (!result.success) {
+        const errorMsg = result.error || 'Delete failed';
+        console.error('Delete STT provider failed:', errorMsg);
+        const notice: VoiceNotice = { id: String(Date.now()), text: errorMsg, kind: 'error', dismissible: true };
+        setNotices((current) => [...current, notice].slice(-4));
+        return;
+      }
+      
+      // Refresh provider list
+      const sttData = await window.overlay.getSttProviders();
+      setSttProfiles(sttData.profiles);
+      
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'Provider deleted', kind: 'info', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    } catch (error) {
+      console.error('Delete STT provider exception:', error);
+      const notice: VoiceNotice = { id: String(Date.now()), text: `Failed to delete provider: ${error instanceof Error ? error.message : String(error)}`, kind: 'error', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    }
+  }
+
+  function startEditLlmProvider(profile: typeof llmProfiles[0]): void {
+    setEditingLlmProfile({
+      id: profile.id,
+      name: profile.name,
+      model: profile.model,
+      baseUrl: '',
+      maxOutputTokens: 4096,
+      notes: '',
+    });
+    setNewProviderKey('');
+    setProviderError('');
+  }
+
+  function startEditSttProvider(profile: typeof sttProfiles[0]): void {
+    setEditingSttProfile({
+      id: profile.id,
+      name: profile.name,
+      model: profile.model,
+      baseUrl: '',
+      language: '',
+      notes: '',
+    });
+    setNewProviderKey('');
+    setProviderError('');
+  }
+
+  async function saveEditLlmProvider(): Promise<void> {
+    if (!editingLlmProfile) return;
+    
+    const updates: Record<string, unknown> = {
+      name: editingLlmProfile.name,
+      model: editingLlmProfile.model,
+    };
+    
+    if (editingLlmProfile.baseUrl) updates.baseUrl = editingLlmProfile.baseUrl;
+    if (editingLlmProfile.maxOutputTokens) updates.maxOutputTokens = editingLlmProfile.maxOutputTokens;
+    if (editingLlmProfile.notes) updates.notes = editingLlmProfile.notes;
+    if (newProviderKey.trim()) updates.apiKey = newProviderKey.trim();
+    
+    try {
+      const result = await window.overlay.editLlmProvider(editingLlmProfile.id, updates);
+      if (!result.success) {
+        setProviderError(result.error || 'Failed to edit provider');
+        return;
+      }
+      
+      // Refresh provider list
+      const llmData = await window.overlay.getLlmProviders();
+      setLlmProfiles(llmData.profiles);
+      
+      // Reset form
+      setEditingLlmProfile(null);
+      setNewProviderKey('');
+      setProviderError('');
+      
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'Provider updated', kind: 'info', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    } catch (error) {
+      setProviderError(error instanceof Error ? error.message : 'Failed to edit provider');
+    }
+  }
+
+  async function saveEditSttProvider(): Promise<void> {
+    if (!editingSttProfile) return;
+    
+    const updates: Record<string, unknown> = {
+      name: editingSttProfile.name,
+      model: editingSttProfile.model,
+    };
+    
+    if (editingSttProfile.baseUrl) updates.baseUrl = editingSttProfile.baseUrl;
+    if (editingSttProfile.language) updates.language = editingSttProfile.language;
+    if (editingSttProfile.notes) updates.notes = editingSttProfile.notes;
+    if (newProviderKey.trim()) updates.apiKey = newProviderKey.trim();
+    
+    try {
+      const result = await window.overlay.editSttProvider(editingSttProfile.id, updates);
+      if (!result.success) {
+        setProviderError(result.error || 'Failed to edit provider');
+        return;
+      }
+      
+      // Refresh provider list
+      const sttData = await window.overlay.getSttProviders();
+      setSttProfiles(sttData.profiles);
+      
+      // Reset form
+      setEditingSttProfile(null);
+      setNewProviderKey('');
+      setProviderError('');
+      
+      const notice: VoiceNotice = { id: String(Date.now()), text: 'Provider updated', kind: 'info', dismissible: true };
+      setNotices((current) => [...current, notice].slice(-4));
+    } catch (error) {
+      setProviderError(error instanceof Error ? error.message : 'Failed to edit provider');
+    }
   }
 
   return (
@@ -374,6 +788,7 @@ function App() {
           <span className="quota-indicator" title={quotaDescription(chatQuota)}>{quotaLabel(chatQuota)}</span>
         </div>
         <div className="header-toggle" title={`${state.protectionStatus}. Capture protection does not hide the overlay locally.`}>
+          {contextEnabled && contextText.trim().length > 0 && <span className="context-indicator" title="Session context is active">Context on</span>}
           <span>{state.protectionRequested ? 'Protected' : 'Share visible'}</span>
           <button className={`toggle ${state.protectionRequested ? 'enabled' : ''}`} role="switch" aria-checked={state.protectionRequested}
             aria-label={state.protectionRequested ? 'Disable capture protection' : 'Enable capture protection'} onClick={toggleProtection}><span /></button>
@@ -446,32 +861,298 @@ function App() {
       </aside>}
 
       {settingsPanelOpen && <aside className="phone-popover settings-panel">
-        <div className="popover-heading"><strong>API Keys</strong><button onClick={() => setSettingsPanelOpen(false)} aria-label="Close settings">×</button></div>
-        {editingKey ? (
-          <div className="key-edit">
-            <label><strong>{editingKey.label}</strong></label>
-            <input type="password" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="Enter API key" autoFocus />
-            {keyError && <p className="error-text">{keyError}</p>}
-            <div className="key-actions">
-              <button onClick={() => { setEditingKey(null); setKeyInput(''); setKeyError(''); }}>Cancel</button>
-              <button onClick={() => void saveKey()} disabled={!keyInput.trim() || keyVerifying}>
-                {keyVerifying ? 'Verifying...' : 'Save'}
-              </button>
+        <div className="popover-heading">
+          <strong>Settings</strong>
+          <button onClick={() => setSettingsPanelOpen(false)} aria-label="Close settings">×</button>
+        </div>
+        
+        <nav className="settings-tabs">
+          <button className={settingsTab === 'providers' ? 'active' : ''} onClick={() => setSettingsTab('providers')}>Providers</button>
+          <button className={settingsTab === 'keys' ? 'active' : ''} onClick={() => setSettingsTab('keys')}>API Keys</button>
+          <button className={settingsTab === 'context' ? 'active' : ''} onClick={() => setSettingsTab('context')}>Context</button>
+        </nav>
+        
+        {settingsTab === 'providers' && (<div className="providers-settings">
+          <div className="provider-section">
+            <h3>LLM Provider</h3>
+            {llmProfiles.length === 0 ? (
+              <p className="provider-info">No LLM profiles configured.</p>
+            ) : (
+              <div className="provider-list">
+                {llmProfiles.map((profile) => (
+                  <div key={profile.id} className={`provider-item ${profile.active ? 'active' : ''}`}>
+                    <div className="provider-info-row">
+                      <strong>{profile.name}</strong>
+                      <span className="provider-model">{profile.model}</span>
+                    </div>
+                    <div className="provider-actions">
+                      {profile.active ? (
+                        <span className="provider-badge">Active</span>
+                      ) : (
+                        <button onClick={() => void switchLlmProvider(profile.id)}>Switch</button>
+                      )}
+                      <button onClick={() => startEditLlmProvider(profile)} className="provider-edit-btn">Edit</button>
+                      {!profile.active && <button onClick={() => void deleteLlmProvider(profile.id)} className="provider-delete-btn">Delete</button>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            
+            {editingLlmProfile && (
+              <div className="add-provider-form">
+                <h4>Edit Provider</h4>
+                <label>Name</label>
+                <input type="text" value={editingLlmProfile.name} onChange={(e) => setEditingLlmProfile({ ...editingLlmProfile, name: e.target.value })} />
+                
+                <label>Model</label>
+                <input type="text" value={editingLlmProfile.model} onChange={(e) => setEditingLlmProfile({ ...editingLlmProfile, model: e.target.value })} />
+                
+                <label>Base URL (optional)</label>
+                <input type="text" value={editingLlmProfile.baseUrl} onChange={(e) => setEditingLlmProfile({ ...editingLlmProfile, baseUrl: e.target.value })} placeholder="Leave empty to keep current" />
+                
+                <label>Max Output Tokens (optional)</label>
+                <input type="number" value={editingLlmProfile.maxOutputTokens || ''} onChange={(e) => setEditingLlmProfile({ ...editingLlmProfile, maxOutputTokens: parseInt(e.target.value) || 0 })} placeholder="Leave 0 to keep current" />
+                
+                <label>API Key (optional)</label>
+                <input type="password" value={newProviderKey} onChange={(e) => setNewProviderKey(e.target.value)} placeholder="Leave empty to keep current key" />
+                
+                {providerError && <p className="error-text">{providerError}</p>}
+                
+                <div className="provider-form-actions">
+                  <button onClick={() => { setEditingLlmProfile(null); setNewProviderKey(''); setProviderError(''); }}>Cancel</button>
+                  <button onClick={() => void saveEditLlmProvider()}>Save Changes</button>
+                </div>
+              </div>
+            )}
+            
+            {!showAddLlmForm && !editingLlmProfile && (
+              <button className="add-provider-btn" onClick={() => { setShowAddLlmForm(true); setProviderError(''); }}>+ Add LLM Provider</button>
+            )}
+            
+            {showAddLlmForm && (
+              <div className="add-provider-form">
+                <label>Select Preset</label>
+                <select value={selectedPreset} onChange={(e) => setSelectedPreset(e.target.value)}>
+                  <option value="">Choose a provider...</option>
+                  <option value="groq">Groq (OSS models, free tier)</option>
+                  <option value="gemini">Google Gemini Flash</option>
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="cerebras">Cerebras</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="anthropic">Anthropic Claude</option>
+                  <option value="ollama">Local Ollama (no key needed)</option>
+                </select>
+                
+                {selectedPreset && selectedPreset !== 'ollama' && (
+                  <div className="provider-key-input">
+                    <label>API Key</label>
+                    <input type="password" value={newProviderKey} onChange={(e) => setNewProviderKey(e.target.value)} placeholder="Enter API key" />
+                  </div>
+                )}
+                
+                {providerError && <p className="error-text">{providerError}</p>}
+                
+                <div className="provider-form-actions">
+                  <button onClick={() => { setShowAddLlmForm(false); setSelectedPreset(''); setNewProviderKey(''); setProviderError(''); }}>Cancel</button>
+                  <button onClick={() => void addLlmProvider()} disabled={!selectedPreset || (selectedPreset !== 'ollama' && !newProviderKey.trim())}>Add Provider</button>
+                </div>
+                
+                <p className="provider-form-note">Note: This will edit your settings.json file. Manual editing gives you full control over all provider options.</p>
+              </div>
+            )}
+          </div>
+          
+          <div className="provider-section">
+            <h3>STT Provider</h3>
+            {sttProfiles.length === 0 ? (
+              <p className="provider-info">No STT profiles configured.</p>
+            ) : (
+              <div className="provider-list">
+                {sttProfiles.map((profile) => (
+                  <div key={profile.id} className={`provider-item ${profile.active ? 'active' : ''}`}>
+                    <div className="provider-info-row">
+                      <strong>{profile.name}</strong>
+                      <span className="provider-model">{profile.model}</span>
+                    </div>
+                    <div className="provider-actions">
+                      {profile.active ? (
+                        <span className="provider-badge">Active</span>
+                      ) : (
+                        <button onClick={() => void switchSttProvider(profile.id)}>Switch</button>
+                      )}
+                      <button onClick={() => startEditSttProvider(profile)} className="provider-edit-btn">Edit</button>
+                      {!profile.active && <button onClick={() => void deleteSttProvider(profile.id)} className="provider-delete-btn">Delete</button>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            
+            {editingSttProfile && (
+              <div className="add-provider-form">
+                <h4>Edit Provider</h4>
+                <label>Name</label>
+                <input type="text" value={editingSttProfile.name} onChange={(e) => setEditingSttProfile({ ...editingSttProfile, name: e.target.value })} />
+                
+                <label>Model</label>
+                <input type="text" value={editingSttProfile.model} onChange={(e) => setEditingSttProfile({ ...editingSttProfile, model: e.target.value })} />
+                
+                <label>Base URL (optional)</label>
+                <input type="text" value={editingSttProfile.baseUrl} onChange={(e) => setEditingSttProfile({ ...editingSttProfile, baseUrl: e.target.value })} placeholder="Leave empty to keep current" />
+                
+                <label>API Key (optional)</label>
+                <input type="password" value={newProviderKey} onChange={(e) => setNewProviderKey(e.target.value)} placeholder="Leave empty to keep current key" />
+                
+                {providerError && <p className="error-text">{providerError}</p>}
+                
+                <div className="provider-form-actions">
+                  <button onClick={() => { setEditingSttProfile(null); setNewProviderKey(''); setProviderError(''); }}>Cancel</button>
+                  <button onClick={() => void saveEditSttProvider()}>Save Changes</button>
+                </div>
+              </div>
+            )}
+            
+            {!showAddSttForm && !editingSttProfile && (
+              <button className="add-provider-btn" onClick={() => { setShowAddSttForm(true); setProviderError(''); }}>+ Add STT Provider</button>
+            )}
+            
+            {showAddSttForm && (
+              <div className="add-provider-form">
+                <label>Select Preset</label>
+                <select value={selectedPreset} onChange={(e) => setSelectedPreset(e.target.value)}>
+                  <option value="">Choose a provider...</option>
+                  <option value="elevenlabs">ElevenLabs Scribe</option>
+                  <option value="groq-whisper">Groq Whisper</option>
+                </select>
+                
+                {selectedPreset && (
+                  <div className="provider-key-input">
+                    <label>API Key</label>
+                    <input type="password" value={newProviderKey} onChange={(e) => setNewProviderKey(e.target.value)} placeholder="Enter API key" />
+                  </div>
+                )}
+                
+                {providerError && <p className="error-text">{providerError}</p>}
+                
+                <div className="provider-form-actions">
+                  <button onClick={() => { setShowAddSttForm(false); setSelectedPreset(''); setNewProviderKey(''); setProviderError(''); }}>Cancel</button>
+                  <button onClick={() => void addSttProvider()} disabled={!selectedPreset || !newProviderKey.trim()}>Add Provider</button>
+                </div>
+                
+                <p className="provider-form-note">Note: This will edit your settings.json file.</p>
+              </div>
+            )}
+          </div>
+          
+          <div className="provider-help">
+            <h4>Quick Start</h4>
+            <p>Click "+ Add Provider" above to add from presets. For manual configuration, edit <code>settings.json</code> in app data folder.</p>
+            <p><strong>Coming soon:</strong> Full provider management (add, edit, delete) from this UI.</p>
+          </div>
+        </div>)}
+        
+        {settingsTab === 'keys' && (<>
+          {editingKey ? (
+            <div className="key-edit">
+              <label><strong>{editingKey.label}</strong></label>
+              <input type="password" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} placeholder="Enter API key" autoFocus />
+              {keyError && <p className="error-text">{keyError}</p>}
+              <div className="key-actions">
+                <button onClick={() => { setEditingKey(null); setKeyInput(''); setKeyError(''); }}>Cancel</button>
+                <button onClick={() => void saveKey()} disabled={!keyInput.trim() || keyVerifying}>
+                  {keyVerifying ? 'Verifying...' : 'Save'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="key-list">
+              {apiKeys.map((key) => (
+                <div key={key.name} className="key-item">
+                  <div className="key-info">
+                    <strong>{key.label}</strong>
+                    <span>{key.value || 'Not set'}</span>
+                  </div>
+                  <button onClick={() => startEditKey(key)}>{key.value ? 'Update' : 'Add'}</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </>)}
+        
+        {settingsTab === 'context' && (<div className="context-settings">
+          {contextShowPrivacyNotice && <div className="context-privacy-notice">
+            <p><strong>Privacy note:</strong> Your context is sent with each AI request.</p>
+            <button onClick={() => void dismissContextPrivacyNotice()}>Got it</button>
+          </div>}
+          
+          <div className="context-controls">
+            <label className="context-toggle">
+              <input type="checkbox" checked={contextEnabled} onChange={(e) => void toggleContextEnabled(e.target.checked)} />
+              <span>Enable context</span>
+            </label>
+          </div>
+          
+          {contextPresets.length > 0 && <div className="context-presets">
+            <div className="preset-chips">
+              {contextPresets.map((preset) => (
+                <div key={preset.id} className={`preset-chip ${contextActivePresetId === preset.id ? 'active' : ''}`}>
+                  <button onClick={() => void loadContextPreset(preset.id)} disabled={!contextEnabled}>
+                    {preset.name}
+                  </button>
+                  <button className="preset-delete" onClick={() => void deleteContextPreset(preset.id)} aria-label={`Delete ${preset.name}`}>×</button>
+                </div>
+              ))}
+            </div>
+          </div>}
+          
+          <div className="context-editor">
+            <textarea
+              value={contextText}
+              onChange={(e) => setContextText(e.target.value)}
+              placeholder={`Example: "I'm in a backend developer interview. Answer in about 50 words, in plain spoken English. Language is JavaScript/TypeScript; stack is Node.js, Express.js, PostgreSQL and MongoDB. When a term is ambiguous (like indexing), explain it in the database sense first, not arrays."`}
+              maxLength={contextMaxChars}
+              disabled={!contextEnabled}
+              rows={8}
+            />
+            <div className="context-counter">
+              <span className={countContextWords(contextText) < contextMinWords || countContextWords(contextText) > contextMaxWords ? 'out-of-range' : ''}>
+                {countContextWords(contextText)} / {contextMinWords}-{contextMaxWords} words
+              </span>
+              <span className="char-count">{contextText.length} / {contextMaxChars} chars</span>
             </div>
           </div>
-        ) : (
-          <div className="key-list">
-            {apiKeys.map((key) => (
-              <div key={key.name} className="key-item">
-                <div className="key-info">
-                  <strong>{key.label}</strong>
-                  <span>{key.value || 'Not set'}</span>
-                </div>
-                <button onClick={() => startEditKey(key)}>{key.value ? 'Update' : 'Add'}</button>
-              </div>
-            ))}
+          
+          {contextError && <p className="error-text">{contextError}</p>}
+          
+          <div className="context-actions">
+            <button
+              onClick={() => void saveContextText()}
+              disabled={!contextEnabled || contextSaving || (contextText.trim().length > 0 && (countContextWords(contextText) < contextMinWords || countContextWords(contextText) > contextMaxWords))}
+            >
+              {contextSaving ? 'Saving...' : 'Save'}
+            </button>
+            {contextText.trim().length > 0 && contextPresets.length < 5 && (
+              <button onClick={() => setContextShowPresetForm(!contextShowPresetForm)} disabled={!contextEnabled}>
+                Save as preset
+              </button>
+            )}
           </div>
-        )}
+          
+          {contextShowPresetForm && <div className="preset-form">
+            <input
+              type="text"
+              value={contextPresetName}
+              onChange={(e) => setContextPresetName(e.target.value)}
+              placeholder="Preset name"
+              maxLength={50}
+            />
+            <div className="preset-form-actions">
+              <button onClick={() => { setContextShowPresetForm(false); setContextPresetName(''); }}>Cancel</button>
+              <button onClick={() => void saveContextAsPreset()} disabled={!contextPresetName.trim()}>Save preset</button>
+            </div>
+          </div>}
+        </div>)}
       </aside>}
 
       {confirmDisable && <div className="confirm-backdrop">
@@ -494,15 +1175,22 @@ function App() {
           <button className={`phone-button ${state.phoneEnabled ? 'active' : ''}`} onClick={() => void togglePhonePanel()} aria-label="Phone pairing">Phone</button>
           <button className={`phone-button ${settingsPanelOpen ? 'active' : ''}`} onClick={() => void toggleSettingsPanel()} aria-label="Settings">⚙</button>
         </div>
-        <div className="shortcut-label">Shortcuts · overlay focused</div>
-        {shortcuts && <div className="shortcut-hints">
-          {([['Clicks', shortcuts.clickThrough], ['Voice', shortcuts.voice], ['OCR', shortcuts.ocr], ['Hide', shortcuts.hide], ['Quit', shortcuts.quit]] as const)
-            .filter(([, key]) => key.trim()).map(([label, key]) => <span key={label}><kbd>{key.replace('Control', 'Ctrl')}</kbd><em>{label}</em></span>)}
-        </div>}
-        <div className="shortcut-help">Reopen Cue from Start to restore clicks or show it.
-          <button onClick={() => window.overlay.hide()}>Hide</button>
-          <button onClick={() => window.overlay.quit()}>Quit</button>
-        </div>
+        
+        <button className="shortcuts-accordion" onClick={() => setShortcutsExpanded(!shortcutsExpanded)} aria-expanded={shortcutsExpanded}>
+          <span className="shortcut-label">Shortcuts · overlay focused</span>
+          <span className="accordion-icon">{shortcutsExpanded ? '▼' : '▶'}</span>
+        </button>
+        
+        {shortcutsExpanded && (<>
+          {shortcuts && <div className="shortcut-hints">
+            {([['Clicks', shortcuts.clickThrough], ['Voice', shortcuts.voice], ['OCR', shortcuts.ocr], ['Hide', shortcuts.hide], ['Quit', shortcuts.quit]] as const)
+              .filter(([, key]) => key.trim()).map(([label, key]) => <span key={label}><kbd>{key.replace('Control', 'Ctrl')}</kbd><em>{label}</em></span>)}
+          </div>}
+          <div className="shortcut-help">Reopen Cue from Start to restore clicks or show it.
+            <button onClick={() => window.overlay.hide()}>Hide</button>
+            <button onClick={() => window.overlay.quit()}>Quit</button>
+          </div>
+        </>)}
       </footer>
     </main>
   );

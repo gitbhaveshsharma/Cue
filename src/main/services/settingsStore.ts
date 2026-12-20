@@ -13,9 +13,10 @@ export class SettingsStore {
       const text = await readFile(this.filePath, 'utf8');
       const loaded: unknown = JSON.parse(text);
       const migratedVoice = this.migrateLegacyVoiceProvider(loaded);
-      const migrated = this.migrateLegacyShortcuts(this.migrateLegacyChatProvider(migratedVoice));
-      this.value = appSettingsSchema.parse(migrated);
-      if (migrated !== loaded) await this.save();
+      const migratedShortcuts = this.migrateLegacyShortcuts(this.migrateLegacyChatProvider(migratedVoice));
+      const migratedProfiles = this.migrateToProfiles(migratedShortcuts);
+      this.value = appSettingsSchema.parse(migratedProfiles);
+      if (migratedProfiles !== loaded) await this.save();
     } catch (error) {
       this.value = defaultSettings();
       await this.save();
@@ -107,6 +108,99 @@ export class SettingsStore {
     };
   }
 
+  private migrateToProfiles(value: unknown): unknown {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+    const root = value as Record<string, unknown>;
+    
+    // If llm.profiles already exists, no migration needed
+    if (typeof root.llm === 'object' && root.llm !== null && !Array.isArray(root.llm)) {
+      const llm = root.llm as Record<string, unknown>;
+      if (Array.isArray(llm.profiles) && llm.profiles.length > 0) return value;
+    }
+
+    // Migrate chat → llm.profiles[0]
+    let llmProfiles: unknown[] = [];
+    let llmSettings: Record<string, unknown> = {
+      systemPrompt: 'You are a concise meeting assistant. Separate transcript facts from user instructions.',
+      timeoutMs: 45000,
+      maxAttempts: 2,
+      retryBaseMs: 500,
+      failoverOrder: [],
+      maxProfiles: 8,
+    };
+
+    if (typeof root.chat === 'object' && root.chat !== null && !Array.isArray(root.chat)) {
+      const chat = root.chat as Record<string, unknown>;
+      const profile1Id = 'profile-1';
+      llmProfiles.push({
+        id: profile1Id,
+        name: 'Default LLM',
+        kind: 'openai-compatible',
+        baseUrl: chat.baseUrl ?? 'https://api.groq.com/openai/v1',
+        model: chat.model ?? 'openai/gpt-oss-120b',
+        apiKeyName: chat.apiKeyName ?? 'GROQ_API_KEY',
+        maxOutputTokens: chat.maxTokens ?? 1200,
+        temperature: null,
+        maxHistoryMessages: chat.historyMaxTurns ?? 30,
+        maxInputChars: 100000,
+        supportsVision: false,
+        trainsOnData: false,
+        allowDocuments: true,
+        allowTranscript: true,
+        allowSessionContext: true,
+        enabledForFailover: false,
+        notes: 'Migrated from previous chat settings',
+      });
+      llmSettings = {
+        ...llmSettings,
+        systemPrompt: chat.systemPrompt ?? llmSettings.systemPrompt,
+        timeoutMs: chat.timeoutMs ?? llmSettings.timeoutMs,
+        maxAttempts: chat.maxAttempts ?? llmSettings.maxAttempts,
+        retryBaseMs: chat.retryBaseMs ?? llmSettings.retryBaseMs,
+        activeProfileId: profile1Id,
+      };
+    }
+
+    // Migrate voice.provider → stt.profiles[0]
+    let sttProfiles: unknown[] = [];
+    let sttActiveId = '';
+    
+    if (typeof root.voice === 'object' && root.voice !== null && !Array.isArray(root.voice)) {
+      const voice = root.voice as Record<string, unknown>;
+      const provider = voice.provider as string | undefined;
+      const baseUrl = voice.baseUrl as string | undefined;
+      const model = voice.model as string | undefined;
+      const apiKeyName = voice.apiKeyName as string | undefined;
+      const language = voice.language as string | undefined;
+
+      if (provider && baseUrl && model) {
+        const profileId = 'stt-profile-1';
+        sttProfiles.push({
+          id: profileId,
+          name: 'Default STT',
+          kind: provider,
+          baseUrl,
+          model,
+          apiKeyName: apiKeyName ?? '',
+          language: language ?? '',
+          notes: 'Migrated from previous voice settings',
+        });
+        sttActiveId = profileId;
+      }
+    }
+
+    const result = { ...root };
+    if (llmProfiles.length > 0) {
+      result.llm = llmSettings;
+      (result.llm as Record<string, unknown>).profiles = llmProfiles;
+    }
+    if (sttProfiles.length > 0) {
+      result.stt = { profiles: sttProfiles, activeProfileId: sttActiveId };
+    }
+    // Keep chat for backward compat during migration, zod marks it optional
+    return result;
+  }
+
   get current(): AppSettings {
     return this.value;
   }
@@ -123,6 +217,10 @@ export class SettingsStore {
   private async save(): Promise<void> {
     await mkdir(path.dirname(this.filePath), { recursive: true });
     await writeFile(this.filePath, `${JSON.stringify(this.value, null, 2)}\n`, 'utf8');
+  }
+
+  async persist(): Promise<void> {
+    await this.save();
   }
 
   private isInvalidSettingsError(error: unknown): boolean {

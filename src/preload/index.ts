@@ -17,6 +17,25 @@ export type ApiKeyConfig = {
   value: string;
 };
 
+export type ContextData = {
+  enabled: boolean;
+  text: string;
+  activePresetId: string;
+  presets: Array<{ id: string; name: string; text: string }>;
+  minWords: number;
+  maxWords: number;
+  maxChars: number;
+  dismissedPrivacyNotice: boolean;
+};
+
+export type ContextSaveResult = { success: boolean; error?: string; wordCount?: number };
+export type ContextPresetResult = { success: boolean; error?: string; id?: string; text?: string };
+
+export type ProviderProfile = { id: string; name: string; model: string; active: boolean };
+export type LlmProvidersData = { profiles: ProviderProfile[]; activeProfileId: string };
+export type SttProvidersData = { profiles: ProviderProfile[]; activeProfileId: string };
+export type ProviderSwitchResult = { success: boolean; error?: string };
+
 export type PhonePairing = { url: string; host: string };
 export type RemoteAction = { type: 'scrollTo'; progress: number; view: 'transcript' | 'chat' } | { type: 'message'; text: string; forAi: boolean } | { type: 'toggleListening' } | { type: 'askAI' };
 
@@ -51,6 +70,23 @@ const overlayApi = {
   getApiKeys: (): Promise<ApiKeyConfig[]> => ipcRenderer.invoke('settings:get-api-keys'),
   saveApiKey: (name: string, value: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('settings:save-api-key', name, value),
   verifyApiKey: (name: string, value: string): Promise<{ valid: boolean; error?: string }> => ipcRenderer.invoke('settings:verify-api-key', name, value),
+  getContext: (): Promise<ContextData> => ipcRenderer.invoke('context:get'),
+  saveContext: (text: string): Promise<ContextSaveResult> => ipcRenderer.invoke('context:save', text),
+  setContextEnabled: (enabled: boolean): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('context:set-enabled', enabled),
+  dismissContextPrivacyNotice: (): Promise<{ success: boolean }> => ipcRenderer.invoke('context:dismiss-privacy-notice'),
+  saveContextPreset: (name: string, text: string): Promise<ContextPresetResult> => ipcRenderer.invoke('context:preset-save', name, text),
+  loadContextPreset: (id: string): Promise<ContextPresetResult> => ipcRenderer.invoke('context:preset-load', id),
+  deleteContextPreset: (id: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('context:preset-delete', id),
+  getLlmProviders: (): Promise<LlmProvidersData> => ipcRenderer.invoke('providers:get-llm'),
+  getSttProviders: (): Promise<SttProvidersData> => ipcRenderer.invoke('providers:get-stt'),
+  switchLlmProvider: (profileId: string): Promise<ProviderSwitchResult> => ipcRenderer.invoke('providers:switch-llm', profileId),
+  switchSttProvider: (profileId: string): Promise<ProviderSwitchResult> => ipcRenderer.invoke('providers:switch-stt', profileId),
+  addLlmProvider: (preset: string, apiKey: string): Promise<ProviderSwitchResult & { profileId?: string }> => ipcRenderer.invoke('providers:add-llm', preset, apiKey),
+  addSttProvider: (preset: string, apiKey: string): Promise<ProviderSwitchResult & { profileId?: string }> => ipcRenderer.invoke('providers:add-stt', preset, apiKey),
+  deleteLlmProvider: (profileId: string): Promise<ProviderSwitchResult> => ipcRenderer.invoke('providers:delete-llm', profileId),
+  deleteSttProvider: (profileId: string): Promise<ProviderSwitchResult> => ipcRenderer.invoke('providers:delete-stt', profileId),
+  editLlmProvider: (profileId: string, updates: Record<string, unknown>): Promise<ProviderSwitchResult> => ipcRenderer.invoke('providers:edit-llm', profileId, updates),
+  editSttProvider: (profileId: string, updates: Record<string, unknown>): Promise<ProviderSwitchResult> => ipcRenderer.invoke('providers:edit-stt', profileId, updates),
   onAppEvent: (listener: (event: PublicAppEvent) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, appEvent: PublicAppEvent) => listener(appEvent);
     ipcRenderer.on('app:event', handler);

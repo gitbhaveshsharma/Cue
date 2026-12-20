@@ -92,19 +92,22 @@ export class VisionLlmOcr implements OcrProvider {
   ) {}
 
   async recognize(png: Buffer, opts?: { signal?: AbortSignal }): Promise<string> {
-    const { chat, ocr } = this.settings;
-    const key = chat.apiKeyName ? await this.secrets.get(chat.apiKeyName) : null;
-    if (chat.apiKeyName && !key) throw new Error('Vision API key is missing. Configure the chat key on the desktop.');
-    const response = await fetch(new URL('chat/completions', chat.baseUrl.replace(/\/+$/, '') + '/'), {
+    const { llm, ocr } = this.settings;
+    const profile = llm.profiles.find((p) => p.id === llm.activeProfileId) ?? llm.profiles[0];
+    if (!profile) throw new Error('No LLM profile configured for vision OCR.');
+    
+    const key = profile.apiKeyName ? await this.secrets.get(profile.apiKeyName) : null;
+    if (profile.apiKeyName && !key) throw new Error('Vision API key is missing. Configure the LLM key on the desktop.');
+    const response = await fetch(new URL('chat/completions', profile.baseUrl.replace(/\/+$/, '') + '/'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
       body: JSON.stringify({
-        model: ocr.visionModel || chat.model,
+        model: ocr.visionModel || profile.model,
         messages: [{ role: 'user', content: [
           { type: 'text', text: ocr.visionPrompt },
           { type: 'image_url', image_url: { url: 'data:image/png;base64,' + png.toString('base64') } },
         ] }],
-        max_completion_tokens: chat.maxTokens,
+        max_completion_tokens: profile.maxOutputTokens,
       }),
       signal: opts?.signal,
     }).catch((error: unknown) => {

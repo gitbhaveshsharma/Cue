@@ -1,4 +1,4 @@
-import type { OverlayState, PhonePairing, RemoteAction, ApiKeyConfig } from '../preload';
+import type { OverlayState, PhonePairing, RemoteAction, ApiKeyConfig, ContextData, ContextSaveResult, ContextPresetResult, LlmProvidersData, SttProvidersData, ProviderSwitchResult } from '../preload';
 import type { AudioChunk, ChatQuota, PublicAppEvent, RendererSegment, VoiceState, VoiceUiSettings } from '../shared/voiceProtocol';
 import type { ShortcutBindings, VoiceCaptureSettings } from '../shared/settings';
 
@@ -35,6 +35,23 @@ declare global {
       getApiKeys(): Promise<ApiKeyConfig[]>;
       saveApiKey(name: string, value: string): Promise<{ success: boolean; error?: string }>;
       verifyApiKey(name: string, value: string): Promise<{ valid: boolean; error?: string }>;
+      getContext(): Promise<ContextData>;
+      saveContext(text: string): Promise<ContextSaveResult>;
+      setContextEnabled(enabled: boolean): Promise<{ success: boolean; error?: string }>;
+      dismissContextPrivacyNotice(): Promise<{ success: boolean }>;
+      saveContextPreset(name: string, text: string): Promise<ContextPresetResult>;
+      loadContextPreset(id: string): Promise<ContextPresetResult>;
+      deleteContextPreset(id: string): Promise<{ success: boolean; error?: string }>;
+      getLlmProviders(): Promise<LlmProvidersData>;
+      getSttProviders(): Promise<SttProvidersData>;
+      switchLlmProvider(profileId: string): Promise<ProviderSwitchResult>;
+      switchSttProvider(profileId: string): Promise<ProviderSwitchResult>;
+      addLlmProvider(preset: string, apiKey: string): Promise<{ success: boolean; error?: string; profileId?: string }>;
+      addSttProvider(preset: string, apiKey: string): Promise<{ success: boolean; error?: string; profileId?: string }>;
+      deleteLlmProvider(profileId: string): Promise<{ success: boolean; error?: string }>;
+      deleteSttProvider(profileId: string): Promise<{ success: boolean; error?: string }>;
+      editLlmProvider(profileId: string, updates: Record<string, unknown>): Promise<{ success: boolean; error?: string }>;
+      editSttProvider(profileId: string, updates: Record<string, unknown>): Promise<{ success: boolean; error?: string }>;
       onAppEvent(listener: (event: PublicAppEvent) => void): () => void;
     };
     __overlayVoiceStart?: (settings: VoiceCaptureSettings) => void;

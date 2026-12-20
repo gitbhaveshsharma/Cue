@@ -6,6 +6,30 @@
 
 ## Windows application
 
+### Session Context
+
+The overlay supports an optional session context: a brief note (20-100 words) that travels with every AI request. This helps the model tailor answers to your situation, preferred language, tech stack, and disambiguation rules.
+
+**Example context:**
+> I'm in a backend developer interview. Answer in about 50 words, in plain spoken English. Language is JavaScript/TypeScript; stack is Node.js, Express.js, PostgreSQL and MongoDB. When a term is ambiguous (like indexing), explain it in the database sense first, not arrays. Give a short example only when it helps.
+
+With this context active, asking "What is indexing?" returns a ~50-word answer about database indexes (PostgreSQL B-tree, MongoDB indexes), in JS/TS terms if code is needed.
+
+**How it works:**
+- Context is added to the system prompt before every request (order: base system prompt, session context, document context if any).
+- Empty context is allowed (disable feature or leave text blank).
+- Non-empty context must be 20-100 words and under 800 characters.
+- Save up to 5 presets for quick switching between different meeting types or projects.
+- Context is sent only to your configured LLM provider when enabled.
+- A one-time privacy notice reminds you that context is included in each request.
+
+**Configuration:**
+Open Settings (⚙ in toolbar), then Context. Toggle on/off, edit the text, save presets, and switch between them. The "Context on" indicator appears in the header when active.
+
+Word count splits on whitespace and counts tokens containing letters or digits. Hyphenated terms like "Node.js" or "real-time" count as one word. URLs count as single words.
+
+The context feature uses `context.*` settings in `settings.json`. See `settings.example.json` for schema and defaults, including `promptTemplate` and `useInRetrieval`.
+
 ### Transcript answer reuse
 
 Ask AI tracks successfully answered transcript line IDs during the current app session. Repeating a request opens the existing answer. Overlapping requests send only new lines and continue from the prior answer. In-flight duplicates are suppressed, and failed requests can be retried. Original transcript prompts are removed from the retained chat history after a successful answer.

@@ -15,6 +15,8 @@ import { createOcrProvider } from './ocr/ocrProvider';
 import type { AppEventMap, AudioChunk, PublicAppEvent } from '../shared/voiceProtocol';
 import { shortcutBindings, type AppSettings } from '../shared/settings';
 import { matchesLocalShortcut, parseLocalShortcut } from './services/localShortcuts';
+import { SessionContextProvider } from './context/sessionContextProvider';
+import { validateContextText, normalizeWhitespace, countWords } from './context/wordCounter';
 
 // Keep the installed app using the same settings and secret store as development.
 app.setName('cue');
@@ -437,10 +439,11 @@ ipcMain.handle('phone:start', async (event): Promise<PhonePairing> => {
     async () => {
       if (!settingsStore || !secretStore) return [];
       const settings = settingsStore.current;
-      const keys = [
-        { name: settings.voice.apiKeyName, label: 'Voice (ElevenLabs/STT)', value: '' },
-        { name: settings.chat.apiKeyName, label: 'Chat (Groq/LLM)', value: '' },
-      ];
+      const sttProfile = settings.stt.profiles.find((p) => p.id === settings.stt.activeProfileId) ?? settings.stt.profiles[0];
+      const llmProfile = settings.llm.profiles.find((p) => p.id === settings.llm.activeProfileId) ?? settings.llm.profiles[0];
+      const keys = [];
+      if (sttProfile) keys.push({ name: sttProfile.apiKeyName, label: `STT (${sttProfile.name})`, value: '' });
+      if (llmProfile) keys.push({ name: llmProfile.apiKeyName, label: `LLM (${llmProfile.name})`, value: '' });
       for (const key of keys) {
         try {
           const stored = await secretStore.get(key.name);
@@ -462,15 +465,18 @@ ipcMain.handle('phone:start', async (event): Promise<PhonePairing> => {
       if (!settingsStore) return { valid: false, error: 'Settings unavailable' };
       try {
         const settings = settingsStore.current;
-        if (name === settings.voice.apiKeyName) {
+        const sttProfile = settings.stt.profiles.find((p) => p.apiKeyName === name);
+        const llmProfile = settings.llm.profiles.find((p) => p.apiKeyName === name);
+
+        if (sttProfile) {
           const testAudio = new Uint8Array(100);
           const form = new FormData();
           form.append('file', new Blob([testAudio], { type: 'audio/webm' }), 'test.webm');
-          form.append('model', settings.voice.model);
-          const endpoint = settings.voice.provider === 'elevenlabs'
-            ? new URL('v1/speech-to-text', settings.voice.baseUrl).toString()
-            : new URL('audio/transcriptions', settings.voice.baseUrl).toString();
-          const headers = settings.voice.provider === 'elevenlabs'
+          form.append('model', sttProfile.model);
+          const endpoint = sttProfile.kind === 'elevenlabs'
+            ? new URL('v1/speech-to-text', sttProfile.baseUrl).toString()
+            : new URL('audio/transcriptions', sttProfile.baseUrl).toString();
+          const headers = sttProfile.kind === 'elevenlabs'
             ? { 'xi-api-key': value }
             : { 'Authorization': `Bearer ${value}` };
           const response = await fetch(endpoint, { method: 'POST', headers, body: form, signal: AbortSignal.timeout(10000) });
@@ -478,12 +484,12 @@ ipcMain.handle('phone:start', async (event): Promise<PhonePairing> => {
           if (response.status === 402) return { valid: false, error: 'Insufficient credits' };
           return { valid: true };
         }
-        if (name === settings.chat.apiKeyName) {
-          const endpoint = new URL('chat/completions', settings.chat.baseUrl).toString();
+        if (llmProfile) {
+          const endpoint = new URL('chat/completions', llmProfile.baseUrl).toString();
           const response = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${value}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model: settings.chat.model, messages: [{ role: 'user', content: 'test' }], max_completion_tokens: 1, stream: false }),
+            body: JSON.stringify({ model: llmProfile.model, messages: [{ role: 'user', content: 'test' }], max_completion_tokens: 1, stream: false }),
             signal: AbortSignal.timeout(10000),
           });
           if (response.status === 401 || response.status === 403) return { valid: false, error: 'Invalid API key' };
@@ -639,10 +645,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('settings:get-api-keys', async (event) => {
     if (!isTrustedOverlaySender(event) || !secretStore || !settingsStore) throw new Error('Untrusted IPC sender');
     const settings = settingsStore.current;
-    const keys = [
-      { name: settings.voice.apiKeyName, label: 'Voice (ElevenLabs/STT)', value: '' },
-      { name: settings.chat.apiKeyName, label: 'Chat (Groq/LLM)', value: '' },
-    ];
+    const sttProfile = settings.stt.profiles.find((p) => p.id === settings.stt.activeProfileId) ?? settings.stt.profiles[0];
+    const llmProfile = settings.llm.profiles.find((p) => p.id === settings.llm.activeProfileId) ?? settings.llm.profiles[0];
+    const keys = [];
+    if (sttProfile) keys.push({ name: sttProfile.apiKeyName, label: `STT (${sttProfile.name})`, value: '' });
+    if (llmProfile) keys.push({ name: llmProfile.apiKeyName, label: `LLM (${llmProfile.name})`, value: '' });
     for (const key of keys) {
       try {
         const stored = await secretStore.get(key.name);
@@ -673,20 +680,21 @@ app.whenReady().then(async () => {
     
     try {
       const settings = settingsStore.current;
+      const sttProfile = settings.stt.profiles.find((p) => p.apiKeyName === name);
+      const llmProfile = settings.llm.profiles.find((p) => p.apiKeyName === name);
       
-      // Verify based on key name
-      if (name === settings.voice.apiKeyName) {
+      if (sttProfile) {
         // Test STT endpoint
         const testAudio = new Uint8Array(100); // Minimal audio data
         const form = new FormData();
         form.append('file', new Blob([testAudio], { type: 'audio/webm' }), 'test.webm');
-        form.append('model', settings.voice.model);
+        form.append('model', sttProfile.model);
         
-        const endpoint = settings.voice.provider === 'elevenlabs'
-          ? new URL('v1/speech-to-text', settings.voice.baseUrl).toString()
-          : new URL('audio/transcriptions', settings.voice.baseUrl).toString();
+        const endpoint = sttProfile.kind === 'elevenlabs'
+          ? new URL('v1/speech-to-text', sttProfile.baseUrl).toString()
+          : new URL('audio/transcriptions', sttProfile.baseUrl).toString();
         
-        const headers = settings.voice.provider === 'elevenlabs'
+        const headers = sttProfile.kind === 'elevenlabs'
           ? { 'xi-api-key': value }
           : { 'Authorization': `Bearer ${value}` };
         
@@ -707,9 +715,9 @@ app.whenReady().then(async () => {
         return { valid: true };
       }
       
-      if (name === settings.chat.apiKeyName) {
+      if (llmProfile) {
         // Test chat endpoint
-        const endpoint = new URL('chat/completions', settings.chat.baseUrl).toString();
+        const endpoint = new URL('chat/completions', llmProfile.baseUrl).toString();
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: {
@@ -717,7 +725,7 @@ app.whenReady().then(async () => {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            model: settings.chat.model,
+            model: llmProfile.model,
             messages: [{ role: 'user', content: 'test' }],
             max_completion_tokens: 1,
             stream: false,
@@ -740,6 +748,457 @@ app.whenReady().then(async () => {
     }
   });
 
+  // Context IPC handlers
+  ipcMain.handle('context:get', async (event) => {
+    if (!isTrustedOverlaySender(event) || !settingsStore) throw new Error('Untrusted IPC sender');
+    const context = settingsStore.current.context;
+    return {
+      enabled: context.enabled,
+      text: context.text,
+      activePresetId: context.activePresetId,
+      presets: context.presets,
+      minWords: context.minWords,
+      maxWords: context.maxWords,
+      maxChars: context.maxChars,
+      dismissedPrivacyNotice: context.dismissedPrivacyNotice,
+    };
+  });
+
+  ipcMain.handle('context:save', async (event, text: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof text !== 'string') {
+      throw new Error('Invalid context data');
+    }
+    if (!settingsStore) throw new Error('Settings unavailable');
+    
+    const normalized = normalizeWhitespace(text);
+    const context = settingsStore.current.context;
+    const error = validateContextText(normalized, context.minWords, context.maxWords, context.maxChars);
+    
+    if (error) {
+      return { success: false, error };
+    }
+    
+    try {
+      settingsStore.current.context.text = normalized;
+      await settingsStore.persist();
+      chatService?.refreshSystemPrompt();
+      return { success: true, wordCount: countWords(normalized) };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Save failed' };
+    }
+  });
+
+  ipcMain.handle('context:set-enabled', async (event, enabled: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof enabled !== 'boolean') {
+      throw new Error('Invalid enabled value');
+    }
+    if (!settingsStore) throw new Error('Settings unavailable');
+    
+    try {
+      settingsStore.current.context.enabled = enabled;
+      await settingsStore.persist();
+      chatService?.refreshSystemPrompt();
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Save failed' };
+    }
+  });
+
+  ipcMain.handle('context:dismiss-privacy-notice', async (event) => {
+    if (!isTrustedOverlaySender(event) || !settingsStore) throw new Error('Untrusted IPC sender');
+    settingsStore.current.context.dismissedPrivacyNotice = true;
+    await settingsStore.persist();
+    return { success: true };
+  });
+
+  ipcMain.handle('context:preset-save', async (event, name: unknown, text: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof name !== 'string' || typeof text !== 'string') {
+      throw new Error('Invalid preset data');
+    }
+    if (!settingsStore) throw new Error('Settings unavailable');
+    
+    const trimmedName = name.trim();
+    if (!trimmedName || trimmedName.length > 50) {
+      return { success: false, error: 'Preset name must be 1-50 characters.' };
+    }
+    
+    const context = settingsStore.current.context;
+    const normalized = normalizeWhitespace(text);
+    const error = validateContextText(normalized, context.minWords, context.maxWords, context.maxChars);
+    
+    if (error) {
+      return { success: false, error };
+    }
+    
+    try {
+      if (context.presets.length >= context.maxPresets) {
+        return { success: false, error: `Maximum ${context.maxPresets} presets allowed.` };
+      }
+      
+      const id = randomUUID();
+      context.presets.push({ id, name: trimmedName, text: normalized });
+      await settingsStore.persist();
+      return { success: true, id };
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : 'Save failed' };
+    }
+  });
+
+  ipcMain.handle('context:preset-load', async (event, id: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof id !== 'string') {
+      throw new Error('Invalid preset ID');
+    }
+    if (!settingsStore) throw new Error('Settings unavailable');
+    
+    try {
+      const context = settingsStore.current.context;
+      const preset = context.presets.find((p) => p.id === id);
+      if (!preset) {
+        return { success: false, error: 'Preset not found' };
+      }
+      
+      context.text = preset.text;
+      context.activePresetId = id;
+      await settingsStore.persist();
+      chatService?.refreshSystemPrompt();
+      return { success: true, text: preset.text };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Load failed' };
+    }
+  });
+
+  ipcMain.handle('context:preset-delete', async (event, id: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof id !== 'string') {
+      throw new Error('Invalid preset ID');
+    }
+    if (!settingsStore) throw new Error('Settings unavailable');
+    
+    try {
+      const context = settingsStore.current.context;
+      const index = context.presets.findIndex((p) => p.id === id);
+      if (index < 0) {
+        return { success: false, error: 'Preset not found' };
+      }
+      
+      context.presets.splice(index, 1);
+      if (context.activePresetId === id) {
+        context.activePresetId = '';
+      }
+      await settingsStore.persist();
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Delete failed' };
+    }
+  });
+
+  // Provider management IPC handlers
+  ipcMain.handle('providers:get-llm', async (event) => {
+    if (!isTrustedOverlaySender(event) || !settingsStore) throw new Error('Untrusted IPC sender');
+    const llm = settingsStore.current.llm;
+    return {
+      profiles: llm.profiles.map((p) => ({ id: p.id, name: p.name, model: p.model, active: p.id === llm.activeProfileId })),
+      activeProfileId: llm.activeProfileId,
+    };
+  });
+
+  ipcMain.handle('providers:get-stt', async (event) => {
+    if (!isTrustedOverlaySender(event) || !settingsStore) throw new Error('Untrusted IPC sender');
+    const stt = settingsStore.current.stt;
+    return {
+      profiles: stt.profiles.map((p) => ({ id: p.id, name: p.name, model: p.model, active: p.id === stt.activeProfileId })),
+      activeProfileId: stt.activeProfileId,
+    };
+  });
+
+  ipcMain.handle('providers:switch-llm', async (event, profileId: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof profileId !== 'string') {
+      throw new Error('Invalid profile ID');
+    }
+    if (!settingsStore) throw new Error('Settings unavailable');
+    
+    try {
+      const llm = settingsStore.current.llm;
+      const profile = llm.profiles.find((p) => p.id === profileId);
+      if (!profile) {
+        return { success: false, error: 'Profile not found' };
+      }
+      
+      llm.activeProfileId = profileId;
+      await settingsStore.persist();
+      chatService?.switchProfile(profileId);
+      
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Switch failed' };
+    }
+  });
+
+  ipcMain.handle('providers:switch-stt', async (event, profileId: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof profileId !== 'string') {
+      throw new Error('Invalid profile ID');
+    }
+    if (!settingsStore) throw new Error('Settings unavailable');
+    
+    try {
+      const stt = settingsStore.current.stt;
+      const profile = stt.profiles.find((p) => p.id === profileId);
+      if (!profile) {
+        return { success: false, error: 'Profile not found' };
+      }
+      
+      stt.activeProfileId = profileId;
+      await settingsStore.persist();
+      
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Switch failed' };
+    }
+  });
+
+  ipcMain.handle('providers:add-llm', async (event, preset: unknown, apiKey: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof preset !== 'string' || typeof apiKey !== 'string') {
+      throw new Error('Invalid provider data');
+    }
+    if (!settingsStore || !secretStore) throw new Error('Stores unavailable');
+    
+    try {
+      const { llmPresets } = await import('../shared/providerPresets');
+      const presetData = llmPresets.find((p: { name: string }) => p.name.toLowerCase().includes(preset.toLowerCase()));
+      if (!presetData) {
+        return { success: false, error: 'Preset not found' };
+      }
+      
+      const llm = settingsStore.current.llm;
+      if (llm.profiles.length >= llm.maxProfiles) {
+        return { success: false, error: `Maximum ${llm.maxProfiles} profiles allowed` };
+      }
+      
+      const profileId = `profile-${Date.now()}`;
+      const apiKeyName = presetData.suggestedApiKeyName || `${preset.toUpperCase()}_API_KEY`;
+      
+      // Save API key to secret store
+      if (apiKey.trim()) {
+        await secretStore.set(apiKeyName, apiKey.trim());
+      }
+      
+      // Add profile to settings
+      llm.profiles.push({
+        id: profileId,
+        name: presetData.name,
+        kind: presetData.kind,
+        baseUrl: presetData.baseUrl,
+        model: presetData.model,
+        apiKeyName,
+        maxOutputTokens: presetData.maxOutputTokens,
+        temperature: presetData.temperature,
+        reasoningEffort: presetData.reasoningEffort,
+        maxHistoryMessages: presetData.maxHistoryMessages,
+        maxInputChars: presetData.maxInputChars,
+        supportsVision: presetData.supportsVision,
+        trainsOnData: presetData.trainsOnData,
+        allowDocuments: presetData.allowDocuments,
+        allowTranscript: presetData.allowTranscript,
+        allowSessionContext: presetData.allowSessionContext,
+        enabledForFailover: presetData.enabledForFailover,
+        notes: presetData.notes,
+      });
+      
+      await settingsStore.persist();
+      
+      return { success: true, profileId };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Add failed' };
+    }
+  });
+
+  ipcMain.handle('providers:add-stt', async (event, preset: unknown, apiKey: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof preset !== 'string' || typeof apiKey !== 'string') {
+      throw new Error('Invalid provider data');
+    }
+    if (!settingsStore || !secretStore) throw new Error('Stores unavailable');
+    
+    try {
+      const { sttPresets } = await import('../shared/providerPresets');
+      const presetData = sttPresets.find((p: { name: string }) => p.name.toLowerCase().includes(preset.toLowerCase()));
+      if (!presetData) {
+        return { success: false, error: 'Preset not found' };
+      }
+      
+      const stt = settingsStore.current.stt;
+      const profileId = `stt-profile-${Date.now()}`;
+      const apiKeyName = presetData.suggestedApiKeyName || `${preset.toUpperCase()}_API_KEY`;
+      
+      // Save API key to secret store
+      if (apiKey.trim()) {
+        await secretStore.set(apiKeyName, apiKey.trim());
+      }
+      
+      // Add profile to settings
+      stt.profiles.push({
+        id: profileId,
+        name: presetData.name,
+        kind: presetData.kind,
+        baseUrl: presetData.baseUrl,
+        model: presetData.model,
+        apiKeyName,
+        language: presetData.language,
+        notes: presetData.notes,
+      });
+      
+      await settingsStore.persist();
+      
+      return { success: true, profileId };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Add failed' };
+    }
+  });
+
+  ipcMain.handle('providers:delete-llm', async (event, profileId: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof profileId !== 'string') {
+      return { success: false, error: 'Invalid profile ID' };
+    }
+    if (!settingsStore) return { success: false, error: 'Store unavailable' };
+    
+    try {
+      const llm = settingsStore.current.llm;
+      const profileIndex = llm.profiles.findIndex((p) => p.id === profileId);
+      
+      if (profileIndex < 0) {
+        return { success: false, error: 'Profile not found' };
+      }
+      
+      // Don't allow deleting the active profile
+      if (llm.activeProfileId === profileId) {
+        return { success: false, error: 'Cannot delete active profile. Switch to another profile first.' };
+      }
+      
+      // Don't allow deleting the last profile
+      if (llm.profiles.length <= 1) {
+        return { success: false, error: 'Cannot delete the last profile' };
+      }
+      
+      llm.profiles.splice(profileIndex, 1);
+      await settingsStore.persist();
+      
+      return { success: true };
+    } catch (error) {
+      console.error('Delete LLM provider error:', error);
+      return { success: false, error: error instanceof Error ? error.message : 'Delete failed' };
+    }
+  });
+
+  ipcMain.handle('providers:delete-stt', async (event, profileId: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof profileId !== 'string') {
+      return { success: false, error: 'Invalid profile ID' };
+    }
+    if (!settingsStore) return { success: false, error: 'Store unavailable' };
+    
+    try {
+      const stt = settingsStore.current.stt;
+      const profileIndex = stt.profiles.findIndex((p) => p.id === profileId);
+      
+      if (profileIndex < 0) {
+        return { success: false, error: 'Profile not found' };
+      }
+      
+      // Don't allow deleting the active profile
+      if (stt.activeProfileId === profileId) {
+        return { success: false, error: 'Cannot delete active profile. Switch to another profile first.' };
+      }
+      
+      // Don't allow deleting the last profile
+      if (stt.profiles.length <= 1) {
+        return { success: false, error: 'Cannot delete the last profile' };
+      }
+      
+      stt.profiles.splice(profileIndex, 1);
+      await settingsStore.persist();
+      
+      return { success: true };
+    } catch (error) {
+      console.error('Delete STT provider error:', error);
+      return { success: false, error: error instanceof Error ? error.message : 'Delete failed' };
+    }
+  });
+
+  ipcMain.handle('providers:edit-llm', async (event, profileId: unknown, updates: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof profileId !== 'string' || !updates || typeof updates !== 'object') {
+      throw new Error('Invalid edit data');
+    }
+    if (!settingsStore || !secretStore) throw new Error('Stores unavailable');
+    
+    try {
+      const llm = settingsStore.current.llm;
+      const profile = llm.profiles.find((p) => p.id === profileId);
+      
+      if (!profile) {
+        return { success: false, error: 'Profile not found' };
+      }
+      
+      const data = updates as Record<string, unknown>;
+      
+      // Update allowed fields
+      if (typeof data.name === 'string') profile.name = data.name;
+      if (typeof data.model === 'string') profile.model = data.model;
+      if (typeof data.baseUrl === 'string') profile.baseUrl = data.baseUrl;
+      if (typeof data.maxOutputTokens === 'number') profile.maxOutputTokens = data.maxOutputTokens;
+      if (data.temperature === null || typeof data.temperature === 'number') profile.temperature = data.temperature;
+      if (typeof data.maxHistoryMessages === 'number') profile.maxHistoryMessages = data.maxHistoryMessages;
+      if (typeof data.maxInputChars === 'number') profile.maxInputChars = data.maxInputChars;
+      if (typeof data.notes === 'string') profile.notes = data.notes;
+      if (typeof data.allowDocuments === 'boolean') profile.allowDocuments = data.allowDocuments;
+      if (typeof data.allowTranscript === 'boolean') profile.allowTranscript = data.allowTranscript;
+      if (typeof data.allowSessionContext === 'boolean') profile.allowSessionContext = data.allowSessionContext;
+      
+      // Update API key if provided
+      if (typeof data.apiKey === 'string' && data.apiKey.trim()) {
+        await secretStore.set(profile.apiKeyName, data.apiKey.trim());
+      }
+      
+      await settingsStore.persist();
+      
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Edit failed' };
+    }
+  });
+
+  ipcMain.handle('providers:edit-stt', async (event, profileId: unknown, updates: unknown) => {
+    if (!isTrustedOverlaySender(event) || typeof profileId !== 'string' || !updates || typeof updates !== 'object') {
+      throw new Error('Invalid edit data');
+    }
+    if (!settingsStore || !secretStore) throw new Error('Stores unavailable');
+    
+    try {
+      const stt = settingsStore.current.stt;
+      const profile = stt.profiles.find((p) => p.id === profileId);
+      
+      if (!profile) {
+        return { success: false, error: 'Profile not found' };
+      }
+      
+      const data = updates as Record<string, unknown>;
+      
+      // Update allowed fields
+      if (typeof data.name === 'string') profile.name = data.name;
+      if (typeof data.model === 'string') profile.model = data.model;
+      if (typeof data.baseUrl === 'string') profile.baseUrl = data.baseUrl;
+      if (typeof data.language === 'string') profile.language = data.language;
+      if (typeof data.notes === 'string') profile.notes = data.notes;
+      
+      // Update API key if provided
+      if (typeof data.apiKey === 'string' && data.apiKey.trim()) {
+        await secretStore.set(profile.apiKeyName, data.apiKey.trim());
+      }
+      
+      await settingsStore.persist();
+      
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Edit failed' };
+    }
+  });
+
   if (process.argv.includes('--seed-groq-key')) {
     if (!process.env.GROQ_API_KEY || !await safeStorage.isAsyncEncryptionAvailable()) {
       app.exit(1);
@@ -753,10 +1212,23 @@ app.whenReady().then(async () => {
     }
     return;
   }
-  if (settings.chat.apiKeyName && process.env[settings.chat.apiKeyName]) {
-    await secretStore.get(settings.chat.apiKeyName).catch(() => null);
+
+  // Seed keys from environment
+  const llmProfile = settings.llm.profiles[0];
+  if (llmProfile?.apiKeyName && process.env[llmProfile.apiKeyName]) {
+    await secretStore.get(llmProfile.apiKeyName).catch(() => null);
   }
-  chatService = new ChatService(settings.chat, secretStore, eventBus);
+  
+  const sttProfile = settings.stt.profiles[0];
+  if (sttProfile?.apiKeyName && process.env[sttProfile.apiKeyName]) {
+    await secretStore.get(sttProfile.apiKeyName).catch(() => null);
+  }
+  
+  // Create context providers
+  const sessionContextProvider = new SessionContextProvider(() => settingsStore?.current.context ?? settings.context);
+  const contextProviders = [sessionContextProvider];
+  
+  chatService = new ChatService(settings.llm, secretStore, eventBus, contextProviders);
   voiceService = new VoiceService(settingsStore, secretStore, eventBus, chatService, app.getPath('userData'));
   ocrService = new OcrService(
     settings.ocr,

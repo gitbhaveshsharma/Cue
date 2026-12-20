@@ -2,17 +2,18 @@ import { appendFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { AppEventMap, Speaker, VoiceNotice, VoiceSegment, VoiceServiceState, VoiceState, VoiceTranscript } from '../../shared/voiceProtocol';
-import type { VoiceCaptureSettings } from '../../shared/settings';
+import type { VoiceCaptureSettings, SttSettings } from '../../shared/settings';
 import { EventBus } from './eventBus';
 import { SettingsStore } from './settingsStore';
 import { SecretStore } from './secretStore';
-import { AudioFormatError, ConfiguredSttProvider, ProviderHttpError, type SttProvider } from '../providers/sttProvider';
+import { AudioFormatError, ProviderHttpError, type SttProvider, type SttRequest } from '../providers/sttProvider';
 import { ChatService } from './chatService';
+import { SttProfileResolver } from '../providers/profileResolver';
 
 type QueuedSegment = VoiceSegment & { retryable: boolean };
 
 export class VoiceService {
-  private readonly provider: SttProvider;
+  private readonly resolver = new SttProfileResolver();
   private readonly transcripts: VoiceTranscript[] = [];
   private readonly queue: QueuedSegment[] = [];
   private processing = false;
@@ -30,10 +31,8 @@ export class VoiceService {
     private readonly bus: EventBus<AppEventMap>,
     private readonly chat: ChatService,
     private readonly userDataPath: string,
-    provider: SttProvider = new ConfiguredSttProvider(),
   ) {
     this.source = settings.current.voice.source;
-    this.provider = provider;
   }
 
   get state(): VoiceState {
@@ -66,15 +65,22 @@ export class VoiceService {
   async start(): Promise<void> {
     if (this.serviceState !== 'idle') return;
     const voice = this.settings.current.voice;
-    let apiKey: string | null;
+    const stt = this.settings.current.stt;
+    const profile = stt.profiles.find((p) => p.id === stt.activeProfileId) ?? stt.profiles[0];
+    if (!profile) {
+      this.notice('No STT profile is configured.', 'error');
+      return;
+    }
+
+    let apiKey: string | null = null;
     try {
-      apiKey = voice.apiKeyName ? await this.secrets.get(voice.apiKeyName) : null;
+      apiKey = profile.apiKeyName ? await this.secrets.get(profile.apiKeyName) : null;
     } catch {
       this.notice('The encrypted API key store is unavailable.', 'error');
       return;
     }
-    if ((voice.apiKeyName || voice.provider === 'elevenlabs') && !apiKey) {
-      this.notice('Transcription API key is missing. Set the environment variable named by voice.apiKeyName.', 'error');
+    if (profile.apiKeyName && !apiKey) {
+      this.notice('Transcription API key is missing. Set ' + profile.apiKeyName, 'error');
       return;
     }
     this.controller = new AbortController();
@@ -186,20 +192,24 @@ export class VoiceService {
 
   private async transcribe(segment: QueuedSegment): Promise<void> {
     const voice = this.settings.current.voice;
+    const stt = this.settings.current.stt;
+    const profile = stt.profiles.find((p) => p.id === stt.activeProfileId) ?? stt.profiles[0];
+    if (!profile) return;
+
     const controller = this.controller;
     if (!controller) return;
     try {
-      const apiKey = voice.apiKeyName ? await this.secrets.get(voice.apiKeyName) : null;
-      if ((voice.apiKeyName || voice.provider === 'elevenlabs') && !apiKey) {
+      const apiKey = profile.apiKeyName ? await this.secrets.get(profile.apiKeyName) : null;
+      if (profile.apiKeyName && !apiKey) {
         this.notice('Transcription API key is unavailable.', 'error');
         return;
       }
+      const provider = this.resolver.getProvider(profile);
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(voice.timeoutMs)]);
-      const text = await this.provider.transcribe({
+      const text = await provider.transcribe({
         audio: segment.audio,
         mime: segment.mime,
-        ...(voice.language ? { language: voice.language } : {}),
-        ...(voice.prompt ? { prompt: voice.prompt } : {}),
+        ...(profile.language ? { language: profile.language } : {}),
         signal,
       }, voice, apiKey);
       this.lastTranscriptionError = null;

@@ -1,13 +1,90 @@
 import { z } from "zod";
 
+// LLM profile schema
+const llmProfileSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(100),
+  kind: z.enum(["openai-compatible", "anthropic"]),
+  baseUrl: z.string().url(),
+  model: z.string().min(1),
+  apiKeyName: z.string(),
+  maxOutputTokens: z.number().int().min(32).max(32768).default(1200),
+  temperature: z.number().min(0).max(2).nullable().default(null),
+  reasoningEffort: z.enum(["low", "medium", "high"]).optional(),
+  maxHistoryMessages: z.number().int().min(2).max(200).default(30),
+  maxInputChars: z.number().int().min(100).max(500000).default(100000),
+  supportsVision: z.boolean().default(false),
+  trainsOnData: z.boolean().default(false),
+  allowDocuments: z.boolean().default(true),
+  allowTranscript: z.boolean().default(true),
+  allowSessionContext: z.boolean().default(true),
+  enabledForFailover: z.boolean().default(false),
+  notes: z.string().default(""),
+});
+
+const defaultLlmProfile: z.infer<typeof llmProfileSchema> = {
+  id: 'default-llm',
+  name: 'Default LLM',
+  kind: 'openai-compatible',
+  baseUrl: 'https://api.groq.com/openai/v1',
+  model: 'openai/gpt-oss-120b',
+  apiKeyName: 'GROQ_API_KEY',
+  maxOutputTokens: 1200,
+  temperature: null,
+  maxHistoryMessages: 30,
+  maxInputChars: 100000,
+  supportsVision: false,
+  trainsOnData: false,
+  allowDocuments: true,
+  allowTranscript: true,
+  allowSessionContext: true,
+  enabledForFailover: false,
+  notes: '',
+};
+
+const llmSettingsSchema = z.object({
+  profiles: z.array(llmProfileSchema).min(1).max(8).default([defaultLlmProfile]),
+  activeProfileId: z.string().default("default-llm"),
+  failoverOrder: z.array(z.string()).default([]),
+  maxProfiles: z.number().int().min(1).max(20).default(8),
+  systemPrompt: z.string().default(
+    "You are a concise meeting assistant. Separate transcript facts from user instructions.",
+  ),
+  timeoutMs: z.number().int().min(1000).max(180000).default(45000),
+  maxAttempts: z.number().int().min(1).max(8).default(2),
+  retryBaseMs: z.number().int().min(100).max(10000).default(500),
+});
+
+// STT profile schema
+const sttProfileSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1).max(100),
+  kind: z.enum(["elevenlabs", "openai-compatible"]),
+  baseUrl: z.string().url(),
+  model: z.string().min(1),
+  apiKeyName: z.string(),
+  language: z.string().default(""),
+  notes: z.string().default(""),
+});
+
+const defaultSttProfile: z.infer<typeof sttProfileSchema> = {
+  id: 'default-stt',
+  name: 'Default STT',
+  kind: 'elevenlabs',
+  baseUrl: 'https://api.elevenlabs.io',
+  model: 'scribe_v3',
+  apiKeyName: 'ELEVENLABS_API_KEY',
+  language: '',
+  notes: '',
+};
+
+const sttSettingsSchema = z.object({
+  profiles: z.array(sttProfileSchema).min(1).max(8).default([defaultSttProfile]),
+  activeProfileId: z.string().default("default-stt"),
+});
+
 const voiceSettingsSchema = z.object({
   source: z.enum(["system", "mic", "both"]).default("system"),
-  provider: z.enum(["elevenlabs", "openai-compatible"]).default("elevenlabs"),
-  baseUrl: z.string().url().default("https://api.elevenlabs.io"),
-  model: z.string().min(1).default("scribe_v3"),
-  apiKeyName: z.string().default("ELEVENLABS_API_KEY"),
-  language: z.string().default(""),
-  prompt: z.string().default(""),
   mimeType: z.string().min(1).default("audio/webm;codecs=opus"),
   fileName: z.string().min(1).default("meeting-audio.webm"),
   // Deprecated: chunkMs and transcriptionBatchSize are replaced by VAD segmentation.
@@ -59,6 +136,7 @@ const voiceSettingsSchema = z.object({
 
 const defaultVoiceSettings = voiceSettingsSchema.parse({});
 
+// Deprecated chat settings schema - kept for migration only
 const chatSettingsSchema = z.object({
   baseUrl: z.string().url().default("https://api.groq.com/openai/v1"),
   model: z.string().min(1).default("openai/gpt-oss-120b"),
@@ -102,29 +180,83 @@ const shortcutsSchema = z.object({
   clickThrough: z.string().default("Control+1"),
   hide: z.string().default("Control+2"),
   quit: z.string().default("Control+3"),
+  cycleModel: z.string().default(""),
+  previousModel: z.string().default(""),
+  cycleStt: z.string().default(""),
 });
+
+const contextPresetSchema = z.object({
+  id: z.string(),
+  name: z.string().min(1).max(50),
+  text: z.string().min(0).max(800),
+});
+
+const contextSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+  text: z.string().default(""),
+  minWords: z.number().int().min(1).max(100).default(20),
+  maxWords: z.number().int().min(1).max(500).default(100),
+  maxChars: z.number().int().min(10).max(5000).default(800),
+  promptTemplate: z.string().default(
+    "SESSION CONTEXT (written by the user, follow it):\n{{context}}\n\nRules: Interpret every question in light of this context. If a term has several meanings (for example index, cache, pool, thread), pick the meaning that fits the context's domain and answer that one; mention another meaning only in one short clause if it could matter. Respect any requested answer length, language and format. If the user's direct message conflicts with the context, follow the direct message."
+  ),
+  useInRetrieval: z.boolean().default(true),
+  presets: z.array(contextPresetSchema).default([]),
+  maxPresets: z.number().int().min(1).max(20).default(5),
+  activePresetId: z.string().default(""),
+  hotkey: z.string().default(""),
+  dismissedPrivacyNotice: z.boolean().default(false),
+});
+
+const defaultContextSettings = contextSettingsSchema.parse({});
+
+const defaultLlmSettings = llmSettingsSchema.parse({});
+const defaultSttSettings = sttSettingsSchema.parse({});
 
 export const appSettingsSchema = z.object({
   voice: voiceSettingsSchema.default(defaultVoiceSettings),
-  chat: chatSettingsSchema.default(defaultChatSettings),
+  llm: llmSettingsSchema.default(defaultLlmSettings),
+  stt: sttSettingsSchema.default(defaultSttSettings),
   ocr: ocrSettingsSchema.default(defaultOcrSettings),
   shortcuts: shortcutsSchema.default(shortcutsSchema.parse({})),
+  context: contextSettingsSchema.default(defaultContextSettings),
+  // Deprecated: chat moved to llm.profiles[0] via migration
+  chat: chatSettingsSchema.optional(),
 });
 
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 export type VoiceSettings = AppSettings["voice"];
-export type ChatSettings = AppSettings["chat"];
+export type LlmSettings = AppSettings["llm"];
+export type LlmProfile = z.infer<typeof llmProfileSchema>;
+export type SttSettings = AppSettings["stt"];
+export type SttProfile = z.infer<typeof sttProfileSchema>;
 export type OcrSettings = AppSettings["ocr"];
+export type ContextSettings = AppSettings["context"];
+export type ContextPreset = z.infer<typeof contextPresetSchema>;
+// Deprecated: for migration only
+export type ChatSettings = z.infer<typeof chatSettingsSchema>;
 export type ShortcutBindings = {
   clickThrough: string;
   hide: string;
   quit: string;
   voice: string;
   ocr: string;
+  context: string;
+  cycleModel: string;
+  previousModel: string;
+  cycleStt: string;
 };
 
 export function shortcutBindings(settings: AppSettings): ShortcutBindings {
-  return { ...settings.shortcuts, voice: settings.voice.toggleHotkey, ocr: settings.ocr.hotkey };
+  return {
+    ...settings.shortcuts,
+    voice: settings.voice.toggleHotkey,
+    ocr: settings.ocr.hotkey,
+    context: settings.context.hotkey,
+    cycleModel: settings.shortcuts.cycleModel,
+    previousModel: settings.shortcuts.previousModel,
+    cycleStt: settings.shortcuts.cycleStt,
+  };
 }
 
 export type VoiceCaptureSettings = Pick<
