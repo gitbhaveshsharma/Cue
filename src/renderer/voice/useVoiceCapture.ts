@@ -14,6 +14,7 @@ type Segmenter = {
   trailingSinceMs: number | null;
   prerollBlobs: Blob[];
   segmentBlobs: Blob[];
+  continuousSegmentCount: number;
 };
 
 type CaptureSession = {
@@ -85,6 +86,7 @@ export function useVoiceCapture(): void {
         trailingSinceMs: null,
         prerollBlobs: [],
         segmentBlobs: [],
+        continuousSegmentCount: 0,
       };
     }
 
@@ -178,6 +180,9 @@ export function useVoiceCapture(): void {
         const rms = Math.sqrt(sum / samples.length);
         const speech = rms >= captureSettings.silenceThreshold;
 
+        // Send raw audio for streaming STT
+        window.overlay.sendStreamingAudio(samples, session.context.sampleRate);
+
         const now = performance.now();
         const elapsed = seg.recorderStartTime !== null ? now - seg.recorderStartTime : 0;
 
@@ -235,7 +240,9 @@ export function useVoiceCapture(): void {
             notifySpeaking();
           }
 
-          if (elapsed >= captureSettings.maxUtteranceMs) {
+          // Use maxUtteranceMs for first segment, maxContinuousUtteranceMs for subsequent continuous segments
+          const maxTime = seg.continuousSegmentCount === 0 ? captureSettings.maxUtteranceMs : captureSettings.maxContinuousUtteranceMs;
+          if (elapsed >= maxTime) {
             await closeSegment(session, 'max-length', captureSettings);
             const recorderOptions: MediaRecorderOptions = MediaRecorder.isTypeSupported(captureSettings.mimeType)
               ? { mimeType: captureSettings.mimeType }
@@ -253,6 +260,7 @@ export function useVoiceCapture(): void {
             seg.totalSpeechMs = captureSettings.vadIntervalMs;
             seg.trailingSinceMs = null;
             seg.segmentBlobs = [];
+            seg.continuousSegmentCount += 1; // Increment for continuous speech
             notifySpeaking();
           }
         } else if (seg.vadState === 'trailing') {
@@ -280,6 +288,7 @@ export function useVoiceCapture(): void {
               seg.recorder = newRecorder;
               seg.recorderStartTime = now;
               seg.vadState = 'idle';
+              seg.continuousSegmentCount = 0; // Reset counter when silence break occurs
               notifySpeaking();
             }
           }

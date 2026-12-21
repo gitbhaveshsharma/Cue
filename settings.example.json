@@ -13,9 +13,10 @@
     "transcriptionBatchSize": 3,
     "silenceThreshold": 0.012,
     "vadIntervalMs": 50,
-    "endSilenceMs": 2000,
-    "maxUtteranceMs": 25000,
-    "minSpeechMs": 300,
+    "endSilenceMs": 1500,
+    "maxUtteranceMs": 10000,
+    "maxContinuousUtteranceMs": 15000,
+    "minSpeechMs": 200,
     "prerollMs": 500,
     "analysisIntervalMs": 50,
     "analyserFftSize": 2048,
@@ -43,7 +44,8 @@
     "transcriptFileName": "voice-transcripts.jsonl",
     "consentReminderText": "Recording other people may require their consent. Follow the rules for your meeting and location.",
     "consentReminderDismissed": false,
-    "toggleHotkey": "Control+4"
+    "toggleHotkey": "Control+4",
+    "autoStartOnSpeech": false
   },
   "ocr": {
     "provider": "tesseract",

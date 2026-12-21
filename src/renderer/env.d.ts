@@ -1,6 +1,7 @@
 import type { OverlayState, PhonePairing, RemoteAction, ApiKeyConfig, ContextData, ContextSaveResult, ContextPresetResult, LlmProvidersData, SttProvidersData, ProviderSwitchResult } from '../preload';
 import type { AudioChunk, ChatQuota, PublicAppEvent, RendererSegment, VoiceState, VoiceUiSettings } from '../shared/voiceProtocol';
 import type { ShortcutBindings, VoiceCaptureSettings } from '../shared/settings';
+import type { InterviewQaInfo, InterviewQaImportResult } from '../shared/interviewQa';
 
 declare global {
   interface Window {
@@ -19,6 +20,7 @@ declare global {
       toggleVoice(): Promise<VoiceState>;
       getVoiceState(): Promise<VoiceState>;
       getVoiceSettings(): Promise<VoiceUiSettings>;
+      saveLiveCaptionSettings(enabled: boolean, provider: 'sherpa-onnx' | 'assemblyai' | 'none'): Promise<{ success: boolean; error?: string }>;
       askAboutRecentVoice(): Promise<void>;
       captureOcr(): Promise<void>;
       ocrReady(): void;
@@ -26,6 +28,7 @@ declare global {
       dismissConsentReminder(): Promise<void>;
       sendAudioChunk(chunk: AudioChunk): void;
       sendVoiceSegment(segment: RendererSegment): void;
+      sendStreamingAudio(samples: Float32Array, sampleRate: number): void;
       reportCaptureError(name: string): void;
       reportCaptureNotice(text: string): void;
       reportSpeaking(speaking: boolean): void;
@@ -42,6 +45,8 @@ declare global {
       saveContextPreset(name: string, text: string): Promise<ContextPresetResult>;
       loadContextPreset(id: string): Promise<ContextPresetResult>;
       deleteContextPreset(id: string): Promise<{ success: boolean; error?: string }>;
+      getInterviewQaInfo(): Promise<InterviewQaInfo>;
+      importInterviewQa(): Promise<InterviewQaImportResult>;
       getLlmProviders(): Promise<LlmProvidersData>;
       getSttProviders(): Promise<SttProvidersData>;
       switchLlmProvider(profileId: string): Promise<ProviderSwitchResult>;

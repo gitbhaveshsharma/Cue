@@ -1,6 +1,6 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, screen, session } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { appendFile } from 'node:fs/promises';
+import { appendFile, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PhoneBridge, type PhonePairing, type RemoteAction } from './services/phoneBridge';
@@ -8,12 +8,14 @@ import { EventBus } from './services/eventBus';
 import { SettingsStore } from './services/settingsStore';
 import { SecretStore } from './services/secretStore';
 import { ChatService } from './services/chatService';
+import { InterviewQaStore } from './services/interviewQaStore';
 import { VoiceService } from './services/voiceService';
 import { OcrService } from './services/ocrService';
 import { DesktopScreenSource } from './ocr/screenSource';
 import { createOcrProvider } from './ocr/ocrProvider';
 import type { AppEventMap, AudioChunk, PublicAppEvent } from '../shared/voiceProtocol';
 import { shortcutBindings, type AppSettings } from '../shared/settings';
+import { llmPresets, sttPresets } from '../shared/providerPresets';
 import { matchesLocalShortcut, parseLocalShortcut } from './services/localShortcuts';
 import { SessionContextProvider } from './context/sessionContextProvider';
 import { validateContextText, normalizeWhitespace, countWords } from './context/wordCounter';
@@ -48,6 +50,7 @@ const eventBus = new EventBus<AppEventMap>();
 let settingsStore: SettingsStore | null = null;
 let secretStore: SecretStore | null = null;
 let chatService: ChatService | null = null;
+let interviewQaStore: InterviewQaStore | null = null;
 let voiceService: VoiceService | null = null;
 let ocrService: OcrService | null = null;
 let ocrShutdownComplete = false;
@@ -183,6 +186,7 @@ function createOverlay(): void {
     alwaysOnTop: true,
     skipTaskbar: true,
     autoHideMenuBar: true,
+    focusable: false,  // Never takes OS focus - overlay stays non-activating
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -261,6 +265,7 @@ function wireVoiceEvents(): void {
   eventBus.on('voice:state', (payload) => sendAppEvent({ type: 'voice:state', payload }));
   eventBus.on('voice:speaking', (payload) => sendAppEvent({ type: 'voice:speaking', payload }));
   eventBus.on('voice:transcript', (payload) => sendAppEvent({ type: 'voice:transcript', payload }));
+  eventBus.on('voice:live-caption', (payload) => sendAppEvent({ type: 'voice:live-caption', payload }));
   eventBus.on('voice:notice', (payload) => sendAppEvent({ type: 'voice:notice', payload }));
   eventBus.on('chat:message', (payload) => sendAppEvent({ type: 'chat:message', payload }));
   eventBus.on('chat:delta', (payload) => sendAppEvent({ type: 'chat:delta', payload }));
@@ -432,6 +437,7 @@ ipcMain.handle('phone:start', async (event): Promise<PhonePairing> => {
     () => clickThrough,
     () => voiceService?.state ?? { state: 'idle', source: 'system', speaking: false },
     () => voiceService?.transcriptSnapshot ?? [],
+    () => voiceService?.liveCaptionSnapshot ?? [],
     () => chatService?.messageSnapshot ?? [],
     () => chatService?.isConfigured() ?? Promise.resolve(false),
     () => ocrService?.snapshot ?? { busy: false, result: null, notice: 'OCR is unavailable.' },
@@ -444,6 +450,9 @@ ipcMain.handle('phone:start', async (event): Promise<PhonePairing> => {
       const keys = [];
       if (sttProfile) keys.push({ name: sttProfile.apiKeyName, label: `STT (${sttProfile.name})`, value: '' });
       if (llmProfile) keys.push({ name: llmProfile.apiKeyName, label: `LLM (${llmProfile.name})`, value: '' });
+      const assemblyAiKey = keys.find((key) => key.name === 'ASSEMBLYAI_API_KEY');
+      if (assemblyAiKey) assemblyAiKey.label = `${assemblyAiKey.label} / Live captions`;
+      else keys.push({ name: 'ASSEMBLYAI_API_KEY', label: 'AssemblyAI (Live captions)', value: '' });
       for (const key of keys) {
         try {
           const stored = await secretStore.get(key.name);
@@ -467,6 +476,15 @@ ipcMain.handle('phone:start', async (event): Promise<PhonePairing> => {
         const settings = settingsStore.current;
         const sttProfile = settings.stt.profiles.find((p) => p.apiKeyName === name);
         const llmProfile = settings.llm.profiles.find((p) => p.apiKeyName === name);
+
+        if (name === 'ASSEMBLYAI_API_KEY') {
+          const response = await fetch('https://api.assemblyai.com/v2/transcript?limit=1', {
+            headers: { Authorization: value },
+            signal: AbortSignal.timeout(10000),
+          });
+          if (response.status === 401 || response.status === 403) return { valid: false, error: 'Invalid API key' };
+          return { valid: response.ok, ...(response.ok ? {} : { error: `AssemblyAI verification failed (HTTP ${response.status})` }) };
+        }
 
         if (sttProfile) {
           const testAudio = new Uint8Array(100);
@@ -502,6 +520,124 @@ ipcMain.handle('phone:start', async (event): Promise<PhonePairing> => {
       }
     },
     () => chatService?.latestQuota ?? null,
+    {
+      getProviderPresets: async () => ({
+        llm: llmPresets.map((preset) => ({
+          name: preset.name, model: preset.model, notes: preset.notes,
+          requiresApiKey: Boolean(preset.suggestedApiKeyName),
+        })),
+        stt: sttPresets.map((preset) => ({
+          name: preset.name, model: preset.model, notes: preset.notes,
+          requiresApiKey: Boolean(preset.suggestedApiKeyName),
+        })),
+      }),
+      addLlmProvider: async (presetName, apiKey) => {
+        if (!settingsStore || !secretStore) return { success: false, error: 'Stores unavailable' };
+        const preset = llmPresets.find((candidate) => candidate.name === presetName);
+        if (!preset) return { success: false, error: 'Provider preset not found' };
+        const llm = settingsStore.current.llm;
+        if (llm.profiles.length >= llm.maxProfiles) return { success: false, error: `Maximum ${llm.maxProfiles} providers allowed` };
+        if (preset.suggestedApiKeyName && !apiKey.trim()) return { success: false, error: 'API key is required for this provider' };
+        const apiKeyName = preset.suggestedApiKeyName || `${presetName.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`;
+        try {
+          if (apiKey.trim()) await secretStore.set(apiKeyName, apiKey.trim());
+          const profileId = `profile-${randomUUID()}`;
+          llm.profiles.push({
+            id: profileId, name: preset.name, kind: preset.kind, baseUrl: preset.baseUrl, model: preset.model,
+            apiKeyName, maxOutputTokens: preset.maxOutputTokens, temperature: preset.temperature,
+            ...(preset.reasoningEffort ? { reasoningEffort: preset.reasoningEffort } : {}),
+            maxHistoryMessages: preset.maxHistoryMessages, maxInputChars: preset.maxInputChars,
+            supportsVision: preset.supportsVision, trainsOnData: preset.trainsOnData,
+            allowDocuments: preset.allowDocuments, allowTranscript: preset.allowTranscript,
+            allowSessionContext: preset.allowSessionContext, enabledForFailover: preset.enabledForFailover,
+            notes: preset.notes,
+          });
+          await settingsStore.persist();
+          return { success: true };
+        } catch (error) {
+          return { success: false, error: error instanceof Error ? error.message : 'Could not add provider' };
+        }
+      },
+      addSttProvider: async (presetName, apiKey) => {
+        if (!settingsStore || !secretStore) return { success: false, error: 'Stores unavailable' };
+        const preset = sttPresets.find((candidate) => candidate.name === presetName);
+        if (!preset) return { success: false, error: 'Provider preset not found' };
+        const stt = settingsStore.current.stt;
+        if (stt.profiles.length >= 8) return { success: false, error: 'Maximum 8 transcription providers allowed' };
+        if (preset.suggestedApiKeyName && !apiKey.trim()) return { success: false, error: 'API key is required for this provider' };
+        const apiKeyName = preset.suggestedApiKeyName || `${presetName.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`;
+        try {
+          if (apiKey.trim()) await secretStore.set(apiKeyName, apiKey.trim());
+          stt.profiles.push({
+            id: `stt-profile-${randomUUID()}`, name: preset.name, kind: preset.kind,
+            baseUrl: preset.baseUrl, model: preset.model, apiKeyName,
+            language: preset.language, notes: preset.notes,
+          });
+          await settingsStore.persist();
+          return { success: true };
+        } catch (error) {
+          return { success: false, error: error instanceof Error ? error.message : 'Could not add provider' };
+        }
+      },
+      getLlmProviders: async () => {
+        const llm = settingsStore?.current.llm;
+        return llm?.profiles.map((profile) => ({
+          id: profile.id, name: profile.name, model: profile.model, active: profile.id === llm.activeProfileId,
+        })) ?? [];
+      },
+      getSttProviders: async () => {
+        const stt = settingsStore?.current.stt;
+        return stt?.profiles.map((profile) => ({
+          id: profile.id, name: profile.name, model: profile.model, active: profile.id === stt.activeProfileId,
+        })) ?? [];
+      },
+      switchLlmProvider: async (profileId) => {
+        const llm = settingsStore?.current.llm;
+        if (!llm || !llm.profiles.some((profile) => profile.id === profileId)) return { success: false, error: 'Profile not found' };
+        llm.activeProfileId = profileId;
+        await settingsStore?.persist();
+        chatService?.switchProfile(profileId);
+        return { success: true };
+      },
+      switchSttProvider: async (profileId) => {
+        const stt = settingsStore?.current.stt;
+        if (!stt || !stt.profiles.some((profile) => profile.id === profileId)) return { success: false, error: 'Profile not found' };
+        stt.activeProfileId = profileId;
+        await settingsStore?.persist();
+        return { success: true };
+      },
+      getVoiceSettings: async () => {
+        const live = settingsStore?.current.voice.liveCaptions;
+        return { enabled: live?.enabled ?? false, provider: live?.provider ?? 'none' };
+      },
+      saveVoiceSettings: async (enabled, provider) => {
+        if (!settingsStore || !['sherpa-onnx', 'assemblyai', 'none'].includes(provider)) return { success: false, error: 'Invalid streaming provider' };
+        settingsStore.current.voice.liveCaptions.enabled = enabled;
+        settingsStore.current.voice.liveCaptions.provider = provider as 'sherpa-onnx' | 'assemblyai' | 'none';
+        await settingsStore.persist();
+        await voiceService?.applyLiveCaptionSettings();
+        return { success: true };
+      },
+      getContext: async () => ({
+        enabled: settingsStore?.current.context.enabled ?? false,
+        text: settingsStore?.current.context.text ?? '',
+      }),
+      getInterviewQaInfo: () => interviewQaStore?.getInfo() ?? { count: 0, reviewCount: 0, categories: [], sourceFiles: [], updatedAt: null },
+      importInterviewQa: (fileName, jsonText) => interviewQaStore
+        ? interviewQaStore.importJson(fileName, jsonText)
+        : Promise.resolve({ success: false, error: 'Interview Q&A storage is unavailable.' }),
+      saveContext: async (text) => {
+        if (!settingsStore) return { success: false, error: 'Settings unavailable' };
+        const context = settingsStore.current.context;
+        const normalized = normalizeWhitespace(text);
+        const error = validateContextText(normalized, context.minWords, context.maxWords, context.maxChars);
+        if (error) return { success: false, error };
+        context.text = normalized;
+        await settingsStore.persist();
+        chatService?.refreshSystemPrompt();
+        return { success: true };
+      },
+    },
   );
   if (!phoneBridge) throw new Error('Voice services are not ready for phone pairing.');
   try {
@@ -543,7 +679,20 @@ ipcMain.handle('voice:get-state', (event) => {
 ipcMain.handle('voice:get-ui-settings', (event) => {
   if (!isTrustedOverlaySender(event) || !settingsStore) throw new Error('Untrusted IPC sender');
   const { source, autoSend, askLastLines, toggleHotkey, persistTranscripts, maxTranscriptLines, autoSendOnStop } = settingsStore.current.voice;
-  return { source, autoSend, askLastLines, toggleHotkey, persistTranscripts, maxTranscriptLines, autoSendOnStop };
+  const { enabled, provider } = settingsStore.current.voice.liveCaptions;
+  return { source, autoSend, askLastLines, toggleHotkey, persistTranscripts, maxTranscriptLines, autoSendOnStop, liveCaptions: { enabled, provider } };
+});
+
+ipcMain.handle('voice:save-live-captions', async (event, enabled: unknown, provider: unknown) => {
+  if (!isTrustedOverlaySender(event) || !settingsStore || typeof enabled !== 'boolean'
+    || typeof provider !== 'string' || !['sherpa-onnx', 'assemblyai', 'none'].includes(provider)) {
+    return { success: false, error: 'Invalid live caption settings' };
+  }
+  await settingsStore.updateVoice({
+    liveCaptions: { ...settingsStore.current.voice.liveCaptions, enabled, provider: provider as 'sherpa-onnx' | 'assemblyai' | 'none' },
+  });
+  await voiceService?.applyLiveCaptionSettings();
+  return { success: true };
 });
 
 ipcMain.handle('voice:ask-recent', async (event) => {
@@ -584,6 +733,16 @@ ipcMain.on('voice:segment', (event, payload: unknown) => {
   voiceService.enqueueSegment({ ...payload, audio });
 });
 
+ipcMain.on('voice:streaming-audio', (event, payload: unknown) => {
+  if (!isTrustedOverlayEvent(event) || !voiceService) return;
+  if (typeof payload === 'object' && payload !== null && 'samples' in payload && 'sampleRate' in payload) {
+    const { samples, sampleRate } = payload as { samples: unknown; sampleRate: unknown };
+    if (samples instanceof Float32Array && typeof sampleRate === 'number') {
+      voiceService.feedStreamingAudio(samples, sampleRate);
+    }
+  }
+});
+
 ipcMain.on('voice:speaking', (event, speaking: unknown) => {
   if (!isTrustedOverlayEvent(event) || typeof speaking !== 'boolean') return;
   voiceService?.setSpeaking(speaking);
@@ -617,6 +776,28 @@ ipcMain.on('chat:send', (event, text: unknown) => {
 ipcMain.handle('chat:get-quota', (event) => {
   if (!isTrustedOverlaySender(event)) throw new Error('Untrusted IPC sender');
   return chatService?.latestQuota ?? null;
+});
+
+ipcMain.handle('interview-qa:get', (event) => {
+  if (!isTrustedOverlaySender(event)) throw new Error('Untrusted IPC sender');
+  return interviewQaStore?.getInfo() ?? { count: 0, reviewCount: 0, categories: [], sourceFiles: [], updatedAt: null };
+});
+
+ipcMain.handle('interview-qa:import', async (event) => {
+  if (!isTrustedOverlaySender(event) || !interviewQaStore) throw new Error('Untrusted IPC sender');
+  const selected = await dialog.showOpenDialog({
+    title: 'Import interview Q&A JSON',
+    properties: ['openFile'],
+    filters: [{ name: 'JSON files', extensions: ['json'] }],
+  });
+  if (selected.canceled || selected.filePaths.length === 0) return { success: false, error: 'Import canceled.' };
+  const filePath = selected.filePaths[0];
+  try {
+    const jsonText = await readFile(filePath, 'utf8');
+    return await interviewQaStore.importJson(path.basename(filePath), jsonText);
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : 'Could not read the selected file.' };
+  }
 });
 
 app.whenReady().then(async () => {
@@ -1227,8 +1408,10 @@ app.whenReady().then(async () => {
   // Create context providers
   const sessionContextProvider = new SessionContextProvider(() => settingsStore?.current.context ?? settings.context);
   const contextProviders = [sessionContextProvider];
-  
-  chatService = new ChatService(settings.llm, secretStore, eventBus, contextProviders);
+
+  interviewQaStore = new InterviewQaStore(path.join(app.getPath('userData'), 'knowledge', 'interview-qa.json'));
+  await interviewQaStore.load();
+  chatService = new ChatService(settings.llm, secretStore, eventBus, contextProviders, interviewQaStore);
   voiceService = new VoiceService(settingsStore, secretStore, eventBus, chatService, app.getPath('userData'));
   ocrService = new OcrService(
     settings.ocr,
@@ -1246,6 +1429,10 @@ app.whenReady().then(async () => {
       if (settingsStore?.loadWarning) eventBus.emit('voice:notice', { id: randomUUID(), text: settingsStore.loadWarning, kind: 'warning', dismissible: true });
     });
   }
+}).catch((error: unknown) => {
+  const detail = error instanceof Error ? error.stack || error.message : String(error);
+  void appendFile(path.join(app.getPath('userData'), 'startup.log'), `${new Date().toISOString()} Startup failed: ${detail}\n`, 'utf8').catch(() => undefined);
+  dialog.showErrorBox('Cue startup failed', error instanceof Error ? error.message : String(error));
 });
 
 app.on('will-quit', () => {

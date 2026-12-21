@@ -14,8 +14,18 @@ export type VoiceTranscript = {
   id: string;
   text: string;
   speaker: Speaker;
+  speakerLabel?: string;
   at: string;
   reason: 'silence' | 'max-length' | 'stop' | 'device-change';
+};
+
+export type LiveCaptionLine = {
+  id: string;
+  text: string;
+  speaker: Speaker;
+  speakerLabel?: string;
+  at: string;
+  partial: boolean;
 };
 
 export type VoiceSegment = {
@@ -83,7 +93,9 @@ export type OcrSnapshot = {
 };
 
 export type VoiceUiSettings = Pick<VoiceSettings,
-  'source' | 'autoSend' | 'askLastLines' | 'toggleHotkey' | 'persistTranscripts' | 'maxTranscriptLines' | 'autoSendOnStop'>;
+  'source' | 'autoSend' | 'askLastLines' | 'toggleHotkey' | 'persistTranscripts' | 'maxTranscriptLines' | 'autoSendOnStop'> & {
+    liveCaptions: Pick<VoiceSettings['liveCaptions'], 'enabled' | 'provider'>;
+  };
 
 export type AppEventMap = {
   'ocr:busy': boolean;
@@ -92,6 +104,7 @@ export type AppEventMap = {
   'voice:state': VoiceState;
   'voice:speaking': boolean;
   'voice:transcript': VoiceTranscript;
+  'voice:live-caption': LiveCaptionLine;
   'voice:notice': VoiceNotice;
   'voice:capture-start': VoiceCaptureSettings;
   'voice:capture-stop': { flush: boolean };
@@ -108,6 +121,7 @@ export type PublicAppEvent =
   | { type: 'voice:state'; payload: VoiceState }
   | { type: 'voice:speaking'; payload: boolean }
   | { type: 'voice:transcript'; payload: VoiceTranscript }
+  | { type: 'voice:live-caption'; payload: LiveCaptionLine }
   | { type: 'voice:notice'; payload: VoiceNotice }
   | { type: 'chat:message'; payload: ChatMessage }
   | { type: 'chat:delta'; payload: ChatDelta }

@@ -4,11 +4,117 @@
 
 ![Cue Logo](build-resources/logo.svg)
 
+## What's New in v0.3.0
+
+### Real-Time Streaming Captions (NEW)
+- **Two-Pass Transcription**: Live captions appear instantly while speaking, then replaced by accurate batch transcription
+- **Offline Mode**: Sherpa-ONNX streaming provider runs 100% offline with auto-downloaded models
+- **Cloud Streaming**: AssemblyAI WebSocket provider for ultra-low latency cloud transcription
+- **Visual Distinction**: Live captions show with pulsing green indicator, batch results appear as confirmed transcript lines
+- **Full Offline Capability**: Choose sherpa-onnx provider for complete local operation with no API calls
+
+### Unified Provider Management System
+- **Add Providers from UI**: Select from 7 LLM presets (Groq, Google Gemini, DeepSeek, Cerebras, OpenRouter, Anthropic, Ollama) and 2 STT presets (ElevenLabs, Groq Whisper) directly from Settings
+- **Switch Providers**: Change active LLM/STT provider with one click - no manual JSON editing required
+- **Edit Providers**: Update provider name, model, base URL, max tokens, API key, and privacy flags through the UI
+- **Delete Providers**: Remove unused providers with built-in safeguards (can't delete active or last profile)
+- **Multiple Profiles**: Configure up to 8 LLM and STT profiles, switch between them on the fly
+
+### Google Gemini Integration
+- Native support for Google Gemini via OpenAI-compatible endpoint
+- Pre-configured with `gemini-helium` model (fast, free tier)
+- Easily upgrade to `gemini-4-hydrogen`, `gemini-4-neon`, or `gemini-4-carbon` through provider editing
+- Full context, documents, and transcript support
+
+### Voice Timing Optimization
+- **Shorter Segments**: First segment 10s, continuous segments 15s max (down from 25s)
+- **Faster Response**: Reduced silence threshold (1.5s) and min speech (200ms) for better short question handling
+- **Less Dropped Audio**: Segments close immediately on natural pauses instead of waiting for long silence
+
+### UI Improvements
+- Context indicator moved next to protection toggle for cleaner header
+- Color-coded provider action buttons (blue Edit, red Delete)
+- Collapsible shortcuts accordion in footer
+- Custom classic-style scrollbars throughout the app
+- Improved error messages with specific details for all provider operations
+- Live captions display with animated pulse indicator
+
+### Settings Tab Reorganization
+- **Providers Tab**: Manage LLM and STT providers with Add/Switch/Edit/Delete actions
+- **API Keys Tab**: Configure and verify API keys for all providers
+- **Context Tab**: Manage session context and presets
+
 ## Windows application
+
+### Non-Activating Overlay
+
+The overlay window is configured as **non-activating** (`focusable: false`) to ensure button clicks don't steal focus from your meeting or work application underneath. This means:
+
+✅ **What works without taking focus:**
+- All button clicks (Start/Stop listening, Ask AI, Send, etc.)
+- Switching tabs and opening panels
+- Selecting providers
+- Clicking switches and toggles
+- Scrolling
+
+⚠️ **Text input behavior:**
+When you click into a text field (chat composer, context editor, API key input, OCR preview), the overlay **will** become the active window so you can type. This is a Windows limitation - typing requires OS keyboard focus, which means the meeting app underneath will briefly show as inactive.
+
+**Best practice during active meetings/presentations:**
+- Use voice transcription for questions (never takes focus)
+- Use buttons and controls freely (never takes focus)
+- Save text editing (context, settings) for breaks or non-presenting time
+
+The key improvement: clicking "Start listening" or other buttons won't interrupt your meeting anymore - only typing will.
 
 ### Session Context
 
 The overlay supports an optional session context: a brief note (20-100 words) that travels with every AI request. This helps the model tailor answers to your situation, preferred language, tech stack, and disambiguation rules.
+
+### Provider Management
+
+Cue v0.3.0 introduces a unified provider system for managing LLM and STT providers directly from the UI.
+
+**Adding Providers:**
+1. Open Settings → Providers tab
+2. Click "+ Add LLM Provider" or "+ Add STT Provider"
+3. Select a preset from the dropdown (Groq, Gemini, DeepSeek, Cerebras, OpenRouter, Anthropic, Ollama for LLM; ElevenLabs or Groq Whisper for STT)
+4. Enter your API key (not required for Ollama)
+5. Click "Add Provider"
+
+**Switching Providers:**
+- Each provider profile shows an "Active" badge or "Switch" button
+- Click "Switch" on any profile to make it active
+- Settings are saved automatically and take effect immediately
+
+**Editing Providers:**
+- Click "Edit" on any provider to modify:
+  - Name and model
+  - Base URL and max output tokens
+  - API key (leave blank to keep existing)
+  - Privacy flags (allow documents, transcript, session context)
+- Changes apply to new requests
+
+**Deleting Providers:**
+- Click "Delete" on non-active providers
+- You cannot delete the active profile (switch first)
+- At least one profile must remain configured
+
+**Available LLM Presets:**
+- **Groq**: Fast OSS models with free tier (trains on data)
+- **Google Gemini**: Free `gemini-helium`, upgrade to `gemini-4-hydrogen/neon/carbon` via Edit
+- **DeepSeek**: China-based, affordable, good reasoning
+- **Cerebras**: Ultra-fast inference
+- **OpenRouter**: Router for many models, flexible pricing
+- **Anthropic**: Claude models (Haiku, Sonnet)
+- **Ollama**: Local models, no API key needed, fully private
+
+**Available STT Presets:**
+- **ElevenLabs Scribe**: High-quality commercial STT
+- **Groq Whisper**: Fast Whisper inference with free tier
+
+**Legacy Settings:**
+Profiles are stored in `settings.json` under `llm.profiles[]` and `stt.profiles[]`. The old `chat.*` and `voice.*` settings were automatically migrated to the new profile system on first run. Manual JSON editing is still supported for advanced configuration.
 
 **Example context:**
 > I'm in a backend developer interview. Answer in about 50 words, in plain spoken English. Language is JavaScript/TypeScript; stack is Node.js, Express.js, PostgreSQL and MongoDB. When a term is ambiguous (like indexing), explain it in the database sense first, not arrays. Give a short example only when it helps.
@@ -38,9 +144,9 @@ This uses exact transcript IDs. A new recording receives a new ID even if someon
 
 Run `npm run test:transcript-dedup` to verify the behavior with a simulated provider.
 
-Run `release/Cue Setup 0.1.3.exe` to install Cue. The installer creates Start menu and desktop shortcuts. After installation, launch it from either shortcut. Node.js and the source folder are not needed to run it.
+Run `release/Cue Setup 0.3.0.exe` to install Cue. The installer creates Start menu and desktop shortcuts. After installation, launch it from either shortcut. Node.js and the source folder are not needed to run it.
 
-For a no-install option, run `release/Cue 0.1.3.exe`. Both builds are for 64-bit Windows. The executables are unsigned, so Windows may display a publisher warning.
+For a no-install option, run `release/Cue 0.3.0.exe`. Both builds are for 64-bit Windows. The executables are unsigned, so Windows may display a publisher warning.
 
 Quit an existing instance before starting the installed or portable version. Settings and encrypted keys use the existing Electron userData location under `%APPDATA%\screen-helper-overlay`.
 
@@ -48,7 +154,64 @@ To rebuild from source, run `npm run build:win`. Output goes to `release/`. The 
 
 This Windows desktop app provides the protected overlay, opacity and click-through controls, an opt-in phone remote, voice capture/transcription with VAD segmentation, and chat integration. Speech-to-text is configured for ElevenLabs Scribe by default; OpenAI-compatible STT remains selectable.
 
-Voice capture uses silence-based segmentation with voice activity detection (VAD). Audio is recorded continuously per source, and speech is detected using RMS energy levels. When speech starts, a segment begins (including 500ms preroll to avoid clipping the first word). The segment closes when silence exceeds 2 seconds, or when it reaches 25 seconds in length. Short noise bursts under 300ms are discarded. When you press Stop, the app flushes any open segment and shows "Finishing..." until transcription completes.
+### Real-Time Streaming Captions
+
+Cue supports **two-pass transcription**: live streaming captions appear instantly as you speak, then get replaced by accurate batch transcription when the segment completes. This gives you immediate feedback while maintaining high accuracy.
+
+**Two Streaming Providers:**
+
+1. **sherpa-onnx (Offline)**: 100% local streaming transcription
+   - No API key required
+   - No internet needed after initial model download
+   - Models auto-download to `%APPDATA%\cue\models\` on first use (~60MB)
+   - Uses Zipformer English model from K2-FSA
+   - Runs on CPU with 2 threads
+   - Lower latency, full privacy
+
+2. **assemblyai (Cloud)**: WebSocket streaming transcription
+   - Requires AssemblyAI API key (set `ASSEMBLYAI_API_KEY` in Settings → API Keys)
+   - Ultra-low latency cloud transcription
+   - Uses `assemblyai-stt-3-7-realtime-agent` model
+   - Auto-reconnects with exponential backoff
+   - Best accuracy for real-time captions
+
+**Configuration:**
+
+Live captions are configured in `settings.json` under `voice.liveCaptions`:
+
+```json
+{
+  "voice": {
+    "liveCaptions": {
+      "enabled": false,
+      "provider": "sherpa-onnx",
+      "apiKeyName": "ASSEMBLYAI_API_KEY"
+    }
+  }
+}
+```
+
+- `enabled`: Set to `true` to enable live captions
+- `provider`: Choose `"sherpa-onnx"` (offline), `"assemblyai"` (cloud), or `"none"` (disable)
+- `apiKeyName`: API key name for AssemblyAI (ignored for sherpa-onnx)
+
+**How It Works:**
+
+1. **Streaming layer**: Raw audio (50ms intervals) is sent to the streaming provider while VAD is active
+2. **Live captions**: Partial results appear in real-time with animated green indicator
+3. **Batch layer**: When segment closes (silence/max-length), the complete audio is sent to your configured STT provider (ElevenLabs/Groq)
+4. **Final transcript**: Batch result replaces the live caption with confirmed transcript line
+5. **Fallback**: If batch transcription fails, the streaming result is kept as the final transcript
+
+Live captions appear in a green-highlighted container above transcript lines. Partial results show with pulsing indicator and italic text. Final streaming results briefly appear before batch confirmation.
+
+**Benefits:**
+- Immediate visual feedback that the system is hearing you
+- Catch technical issues (mic muted, background noise) instantly
+- Full offline mode available with sherpa-onnx
+- Accurate final transcripts from your chosen batch STT provider
+
+Voice capture uses silence-based segmentation with voice activity detection (VAD). Audio is recorded continuously per source, and speech is detected using RMS energy levels. When speech starts, a segment begins (including 500ms preroll to avoid clipping the first word). The segment closes when silence exceeds 1.5 seconds, or when it reaches 10 seconds for the first segment, 15 seconds for continuous segments. Short noise bursts under 200ms are discarded. When you press Stop, the app flushes any open segment and shows "Finishing..." until transcription completes.
 
 Consecutive transcript lines from the same speaker within 4 seconds are joined for chat submission, so a question split by a brief pause is sent as one complete thought.
 
@@ -110,13 +273,15 @@ Consecutive transcript lines from the same speaker within `voice.joinWindowMs` (
 | --- | --- | --- |
 | silenceThreshold | 0.012 | RMS energy threshold for speech detection |
 | vadIntervalMs | 50 | How often to sample audio for VAD |
-| endSilenceMs | 2000 | Silence duration before closing a segment |
-| maxUtteranceMs | 25000 | Maximum segment length before force-close |
-| minSpeechMs | 300 | Minimum speech duration to keep a segment |
+| endSilenceMs | 1500 | Silence duration before closing a segment (reduced for faster short questions) |
+| maxUtteranceMs | 10000 | Maximum length for first speech segment (10 seconds) |
+| maxContinuousUtteranceMs | 15000 | Maximum length for continuous speech segments after first (15 seconds) |
+| minSpeechMs | 200 | Minimum speech duration to keep a segment (reduced to capture brief questions) |
 | prerollMs | 500 | Audio buffer before speech start to include |
 | stopFlushTimeoutMs | 8000 | Max time to wait for finishing transcripts |
 | joinWindowMs | 4000 | Window for joining consecutive lines |
 | autoSendOnStop | false | Send flushed segments to chat |
+| autoStartOnSpeech | false | Auto-start listening when speech detected (future feature) |
 | chunkMs | 5000 | Deprecated; kept for migration |
 | transcriptionBatchSize | 3 | Deprecated; kept for migration |
 

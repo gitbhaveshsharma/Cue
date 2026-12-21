@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="color-scheme" content="dark"><title>Cue Remote</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10141d;color:#f2f5f8;font:16px system-ui,sans-serif;padding:0 0 180px;min-height:100vh}
+main{max-width:520px;margin:0 auto;padding:20px}
+.top{display:flex;align-items:center;justify-content:space-between;padding:16px 0;border-bottom:1px solid #2b3340}
+.brand{display:flex;align-items:center;gap:10px}
+.brand svg{width:30px;height:30px;flex-shrink:0}
+.brand h1{font-size:20px;margin:0;font-weight:700}
+.header-right{display:flex;align-items:center;gap:12px}
+.connection-status{display:flex;align-items:center;gap:6px;font-size:12px;padding:6px 10px;border-radius:6px;background:#191f2a;border:1px solid #303948}
+.connection-dot{width:8px;height:8px;border-radius:50%;background:#98a2b2}
+.connection-status.connected .connection-dot{background:#2bca88;box-shadow:0 0 8px #2bca88}
+.connection-status.disconnected{cursor:pointer}
+.connection-status.disconnected:hover{border-color:#4bd897}
+.quota{font-size:11px;color:#98a2b2;text-align:right}
+.settings-btn{background:transparent;border:1px solid #303948;color:#98a2b2;padding:8px 12px;font-size:18px;border-radius:8px;cursor:pointer}
+textarea{width:100%;min-height:180px;resize:vertical;background:#191f2a;border:1px solid #333d4c;border-radius:12px;color:#fff;padding:13px;font:16px/1.5 system-ui,sans-serif;margin-top:20px;outline:none}
+textarea:focus{border-color:#4bd897}
+button{border:0;border-radius:10px;background:#2bca88;color:#07160f;font-weight:700;font-size:15px;padding:13px 16px;cursor:pointer}
+.send{width:100%;margin-top:9px}
+.bottom-bar{position:fixed;bottom:0;left:0;right:0;background:#0d1118;border-top:1px solid #2b3340;padding:12px 20px;z-index:100}
+.bottom-bar-inner{max-width:520px;margin:0 auto}
+.scrollbox{padding:0;background:transparent;border:0}
+.scrollbox label{font-size:13px;font-weight:600;display:block;margin-bottom:8px;color:#98a2b2}
+.scrollbox input{width:100%;accent-color:#40d493}
+.scroll-caption{display:flex;justify-content:space-between;color:#8994a4;font-size:12px;margin-top:4px}
+.state{min-height:18px;margin-top:8px;color:#92a0af;font-size:12px}
+.mode-row{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding:14px;border:1px solid #303948;border-radius:12px;background:#191f2a}
+.mode-row span{font-size:13px;font-weight:600}
+.mode-row input{width:40px;height:22px;accent-color:#40d493}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+.actions button{font-size:14px}
+.actions .secondary{background:#293341;color:#e9eef4}
+.transcript{width:100%;height:240px;resize:vertical;background:#191f2a;border:1px solid #333d4c;border-radius:12px;color:#e9eef4;padding:12px;font:14px/1.5 system-ui,sans-serif;margin-top:10px;white-space:pre-wrap}
+.phone-live-captions{margin-top:10px;padding:10px 12px;border-left:3px solid #2bca88;border-radius:8px;background:rgba(43,202,136,.08)}
+.phone-live-captions[hidden]{display:none}
+.phone-live-captions h3{margin:0 0 6px;color:#7ce3b2;font-size:12px}
+.phone-live-caption{margin:5px 0;color:#e9eef4;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.phone-live-caption strong{margin-right:6px;color:#7ce3b2;font-size:11px}
+.warning{display:none;margin-top:10px;padding:10px;border:1px solid #705723;border-radius:8px;color:#f1d99e;font-size:13px;line-height:1.4}
+.tabs{display:flex;gap:8px;margin-top:14px;overflow-x:auto}
+.tabs button{flex:1;min-width:85px;background:#252d39;color:#bdc7d3;white-space:nowrap}
+.tabs button.active{background:#2bca88;color:#07160f}
+.pane[hidden]{display:none}
+.chat-feed{height:280px;overflow:auto;padding:10px;border:1px solid #303948;border-radius:12px;background:#191f2a;margin-top:10px}
+.chat-message{max-width:90%;margin:0 0 10px;padding:9px 11px;border-radius:12px;background:#293341;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45}
+.chat-message.user{margin-left:auto;background:#1c4234}
+.chat-message.assistant{margin-right:auto}
+.chat-label{display:block;margin-bottom:3px;color:#a7b4c4;font-size:10px;text-transform:uppercase}
+.chat-form textarea{min-height:72px;margin-top:10px}
+.chat-form button{width:100%;margin-top:7px}
+.chat-submit-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
+.chat-submit-row label{display:flex;align-items:center;gap:7px;color:#c3cbd6;font-size:14px}
+.chat-submit-row input{width:20px;height:20px;accent-color:#40d493}
+.chat-submit-row button{width:auto;margin:0}
+.settings-panel{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.85);z-index:200;display:flex;align-items:center;justify-content:center;padding:20px}
+.settings-content{background:#191f2a;border:1px solid #303948;border-radius:12px;padding:20px;max-width:460px;width:100%;max-height:85vh;overflow-y:auto}
+.settings-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.settings-header h2{margin:0;font-size:18px}
+.settings-header button{background:transparent;border:0;color:#98a2b2;font-size:24px;cursor:pointer;padding:0;line-height:1}
+.settings-tabs{display:flex;gap:5px;margin-bottom:16px;overflow-x:auto;padding-bottom:4px}
+.settings-tabs button{flex:1;min-width:65px;background:#252d39;color:#bdc7d3;padding:8px 10px;font-size:12px;border-radius:6px;white-space:nowrap;font-weight:600}
+.settings-tabs button.active{background:#2bca88;color:#07160f}
+.settings-pane[hidden]{display:none}
+.provider-list{margin:12px 0 20px}
+.provider-item{display:flex;align-items:center;justify-content:space-between;padding:10px;border:1px solid #303948;border-radius:8px;margin-bottom:8px;background:#0d1118}
+.provider-item.active{border-color:#2bca88;background:rgba(43,202,136,0.08)}
+.provider-item-info{flex:1;min-width:0}
+.provider-item-name{font-size:13px;font-weight:600;margin-bottom:2px}
+.provider-item-model{font-size:11px;color:#98a2b2;overflow:hidden;text-overflow:ellipsis}
+.provider-item button{background:#293341;color:#e9eef4;padding:7px 14px;font-size:12px;white-space:nowrap}
+.provider-item .active-badge{padding:7px 14px;background:transparent;color:#2bca88;font-size:11px;font-weight:600}
+.provider-add-form{display:grid;gap:8px;margin:10px 0 14px;padding:12px;border:1px solid #303948;border-radius:8px;background:#0d1118}
+.provider-add-form[hidden]{display:none}
+.provider-add-form label{font-size:12px;color:#aeb9c7}
+.provider-add-form select,.provider-add-form input{width:100%;background:#191f2a;border:1px solid #333d4c;border-radius:8px;color:#fff;padding:10px;font:14px system-ui,sans-serif}
+.provider-add-form input:disabled{opacity:.6}
+.provider-add-actions{display:flex;gap:8px;margin-top:4px}
+.provider-add-actions button{flex:1;font-size:13px;padding:10px}
+.provider-add-form .secondary{background:#293341;color:#e9eef4}
+.section-title{font-size:14px;font-weight:600;color:#d9dfe7;margin:20px 0 10px;padding-bottom:6px;border-bottom:1px solid #303948}
+.section-title:first-child{margin-top:0}
+.voice-controls{margin:12px 0}
+.voice-toggle{display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer}
+.voice-toggle input[type="checkbox"]{width:18px;height:18px;accent-color:#2bca88;cursor:pointer}
+.voice-toggle span{font-size:14px;color:#d9dfe7}
+.voice-select{margin:12px 0}
+.voice-select label{display:block;font-size:13px;font-weight:600;color:#98a2b2;margin-bottom:6px}
+.voice-select select{width:100%;background:#191f2a;border:1px solid#333d4c;border-radius:8px;color:#fff;padding:10px;font-size:14px;cursor:pointer}
+.voice-note{margin:10px 0;padding:10px;background:rgba(43,202,136,0.08);border-left:3px solid #2bca88;border-radius:4px;font-size:12px;color:#a8b8c5;line-height:1.5}
+.qa-upload-label{display:inline-block;margin:8px 0;padding:10px 14px;border-radius:8px;background:#293341;color:#e9eef4;font-size:14px;font-weight:600;cursor:pointer}
+.context-controls{margin:12px 0 16px}
+.context-toggle{display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer}
+.context-toggle input{width:18px;height:18px;accent-color:#2bca88;cursor:pointer}
+.context-toggle span{font-size:14px;color:#d9dfe7}
+#context-text{min-height:120px;font-size:14px;margin-top:10px}
+.qr-display{text-align:center;margin:16px 0}
+.qr-display img{width:200px;height:200px;border-radius:8px;background:#fff;padding:8px}
+.qr-display p{margin:12px 0;color:#98a2b2;font-size:13px;line-height:1.5}
+.pairing-url{display:block;margin:12px 0;padding:10px;background:#0d1118;border:1px solid #303948;border-radius:6px;color:#8793a2;font-size:11px;word-break:break-all}
+.error-text{color:#f78181;font-size:12px;margin:8px 0}
+.key-list{margin:16px 0}
+.key-item{display:flex;align-items:center;justify-content:space-between;padding:12px;border:1px solid #303948;border-radius:8px;margin-bottom:8px;background:#0d1118}
+.key-item-info{flex:1;min-width:0}
+.key-item-label{font-size:13px;font-weight:600;margin-bottom:4px}
+.key-item-value{font-size:11px;color:#98a2b2;overflow:hidden;text-overflow:ellipsis}
+.key-item button{background:#293341;color:#e9eef4;padding:8px 12px;font-size:13px}
+.key-edit{padding:16px;border:1px solid #303948;border-radius:8px;background:#0d1118;margin-top:12px}
+.key-edit label{display:block;font-size:13px;font-weight:600;margin-bottom:8px}
+.key-edit input{width:100%;background:#191f2a;border:1px solid #333d4c;border-radius:8px;color:#fff;padding:10px;font:14px system-ui,sans-serif;outline:none}
+.key-edit input:focus{border-color:#4bd897}
+.key-actions{display:flex;gap:8px;margin-top:12px}
+.key-actions button{flex:1}
+</style></head><body>
+<main>
+<header class="top">
+<div class="brand">
+<svg viewBox="0 0 256 256" width="30" height="30" fill="none"><defs><radialGradient id="a" cx="44%" cy="28%" r="72%"><stop offset="0%" stop-color="#4DFF9F"/><stop offset="48%" stop-color="#22C973"/><stop offset="100%" stop-color="#118248"/></radialGradient></defs><ellipse cx="128" cy="222" rx="72" ry="12" fill="#22FF88" opacity="0.28"/><path d="M128 64C166 64 190 88 192 114 194 120 202 126 196 132 202 138 194 148 178 156 160 166 142 169 128 169 114 169 96 166 78 156 62 148 54 138 60 132 54 126 62 120 64 114 66 88 90 64 128 64Z" fill="url(#a)"/><ellipse cx="101" cy="123" rx="10.5" ry="11" fill="#52260F"/><circle cx="104.5" cy="118.5" r="3.4" fill="#FFF"/><ellipse cx="155" cy="123" rx="10.5" ry="11" fill="#52260F"/><circle cx="158.5" cy="118.5" r="3.4" fill="#FFF"/><ellipse cx="128" cy="136.5" rx="7.2" ry="4.8" fill="#0B1310"/></svg>
+<h1>Cue</h1>
+</div>
+<div class="header-right">
+<div class="connection-status" id="connection-status" title="Click to retry connection">
+<div class="connection-dot"></div>
+<span id="connection-text">Connecting...</span>
+</div>
+<div class="quota" id="quota">API quota pending</div>
+<button class="settings-btn" id="settings-btn" aria-label="Settings">⚙</button>
+</div>
+</header>
+
+<nav class="tabs">
+<button id="tab-transcript" class="active">Transcript</button>
+<button id="tab-chat">Chat</button>
+<button id="tab-ocr">OCR</button>
+</nav>
+
+<section id="transcript-pane" class="pane">
+<div class="actions">
+<button class="secondary" id="refresh-transcript">Refresh</button>
+<button class="secondary" id="copy-transcript">Copy</button>
+</div>
+<section id="phone-live-captions" class="phone-live-captions" hidden aria-label="Live captions"><h3>Live captions</h3><div id="phone-live-caption-lines"></div></section>
+<textarea class="transcript" id="transcript" readonly placeholder="Transcript will appear here"></textarea>
+</section>
+
+<section id="chat-pane" class="pane" hidden>
+<div class="chat-feed" id="chat-messages"></div>
+<form id="form" class="chat-form">
+<textarea id="notes" maxlength="5000" placeholder="Write a message…"></textarea>
+<div class="chat-submit-row">
+<label for="for-ai"><input id="for-ai" type="checkbox"> For AI</label>
+<button class="send" type="submit">Send</button>
+</div>
+</form>
+</section>
+
+<section id="ocr-pane" class="pane" hidden>
+<div class="actions">
+<button id="ocr-capture">Capture desktop</button>
+<button class="secondary" id="ocr-send" disabled>Send to AI</button>
+</div>
+<div id="ocr-status" class="state"></div>
+<textarea class="transcript" id="ocr-text" maxlength="50000" placeholder="Captured text will appear here."></textarea>
+</section>
+
+<section class="actions">
+<button id="listen">Start listening</button>
+<button class="secondary" id="ask">Ask AI</button>
+</section>
+
+<section class="mode-row">
+<span>Click-through</span>
+<input id="click-through" type="checkbox">
+</section>
+
+<div id="chat-warning" class="warning">Ask AI needs chat API key configured.</div>
+</main>
+
+<div class="bottom-bar">
+<div class="bottom-bar-inner">
+<div class="scrollbox">
+<label for="scroll">Overlay scroll position</label>
+<input id="scroll" type="range" min="0" max="1000" value="0">
+<div class="scroll-caption"><span>Top</span><span>Bottom</span></div>
+</div>
+<div id="state" class="state"></div>
+</div>
+</div>
+
+<div id="settings-panel" class="settings-panel" style="display:none">
+<div class="settings-content">
+<div class="settings-header">
+<h2>Settings</h2>
+<button id="settings-close">×</button>
+</div>
+
+<nav class="settings-tabs">
+<button id="settings-tab-providers">Providers</button>
+<button id="settings-tab-voice">Voice</button>
+<button id="settings-tab-keys" class="active">API Keys</button>
+<button id="settings-tab-context">Context</button>
+<button id="settings-tab-qa">Q&A</button>
+<button id="settings-tab-phone">Phone</button>
+</nav>
+
+<div id="providers-pane" class="settings-pane" hidden>
+<h3 class="section-title">LLM Provider</h3>
+<div id="llm-list" class="provider-list"></div>
+<button id="add-llm-provider" class="secondary">+ Add AI provider</button>
+<div id="add-llm-form" class="provider-add-form" hidden>
+<label for="llm-preset">Provider</label><select id="llm-preset"><option value="">Choose provider…</option></select>
+<label for="llm-api-key">API key</label><input id="llm-api-key" type="password" autocomplete="off" placeholder="Enter provider API key">
+<div class="provider-add-actions"><button id="cancel-add-llm" class="secondary">Cancel</button><button id="save-add-llm">Add provider</button></div>
+</div>
+<div id="llm-provider-status" class="state" role="status"></div>
+
+<h3 class="section-title">STT Provider</h3>
+<div id="stt-list" class="provider-list"></div>
+<button id="add-stt-provider" class="secondary">+ Add transcription provider</button>
+<div id="add-stt-form" class="provider-add-form" hidden>
+<label for="stt-preset">Provider</label><select id="stt-preset"><option value="">Choose provider…</option></select>
+<label for="stt-api-key">API key</label><input id="stt-api-key" type="password" autocomplete="off" placeholder="Enter provider API key">
+<div class="provider-add-actions"><button id="cancel-add-stt" class="secondary">Cancel</button><button id="save-add-stt">Add provider</button></div>
+</div>
+<div id="stt-provider-status" class="state" role="status"></div>
+</div>
+
+<div id="voice-pane" class="settings-pane" hidden>
+<h3 class="section-title">Live Captions (Real-Time Streaming)</h3>
+<div class="voice-controls">
+<label class="voice-toggle">
+<input type="checkbox" id="live-captions-enabled">
+<span>Enable live captions</span>
+</label>
+
+<div class="voice-select">
+<label>Streaming Provider:</label>
+<select id="live-captions-provider" disabled>
+<option value="sherpa-onnx">Sherpa-ONNX (Offline)</option>
+<option value="assemblyai">AssemblyAI (Cloud)</option>
+<option value="none">None</option>
+</select>
+</div>
+
+<div class="voice-note">
+<strong>Sherpa-ONNX:</strong> 100% local streaming. Models auto-download (~60MB). No API key needed. Full privacy.<br><br>
+<strong>AssemblyAI:</strong> Cloud live captions include speaker labels such as Speaker A and Speaker B. Requires ASSEMBLYAI_API_KEY in API Keys tab.
+</div>
+</div>
+
+<button id="save-voice-settings">Save Settings</button>
+</div>
+
+<div id="keys-pane" class="settings-pane">
+<div id="key-list" class="key-list"></div>
+<div id="key-edit" class="key-edit" style="display:none">
+<label id="key-edit-label">API Key</label>
+<input type="text" id="key-input" placeholder="Enter API key">
+<p class="error-text" id="key-error" style="display:none"></p>
+<div class="key-actions">
+<button id="key-cancel" class="secondary">Cancel</button>
+<button id="key-save">Save</button>
+</div>
+</div>
+</div>
+
+<div id="context-pane" class="settings-pane" hidden>
+<h3 class="section-title">Session Context</h3>
+<div class="context-controls">
+<label class="context-toggle">
+<input type="checkbox" id="context-enabled">
+<span>Enable context</span>
+</label>
+<textarea id="context-text" placeholder="Example: I'm in a backend developer interview. Answer in about 50 words, in plain spoken English. Stack is Node.js, Express, PostgreSQL..." disabled></textarea>
+</div>
+<button id="save-context" disabled>Save Context</button>
+</div>
+
+<div id="qa-pane" class="settings-pane" hidden>
+<h3 class="section-title">Interview Q&A bank</h3>
+<p class="voice-note">Import a JSON array with category, question, answer, and optional check_before_use fields. The bank stays on this device; up to three matching entries are sent to your active AI provider with relevant questions.</p>
+<div id="qa-bank-summary" class="state">Loading bank…</div>
+<label class="secondary qa-upload-label" for="qa-upload">Choose JSON file</label>
+<input id="qa-upload" type="file" accept=".json,application/json" hidden>
+<div id="qa-upload-status" class="state" role="status"></div>
+</div>
+
+<div id="phone-pane" class="settings-pane" hidden>
+<h3 class="section-title">Phone Pairing</h3>
+<div id="qr-display" class="qr-display"></div>
+<code id="pairing-url-display" class="pairing-url"></code>
+<p class="error-text" id="phone-error" style="display:none"></p>
+<button id="stop-pairing" class="secondary">Stop Pairing</button>
+</div>
+
+</div>
+</div>
+
+<script>const token=new URLSearchParams(location.search).get('token');
+const status=document.getElementById('state');
+const notes=document.getElementById('notes');
+const transcript=document.getElementById('transcript');
+const listen=document.getElementById('listen');
+const chatFeed=document.getElementById('chat-messages');
+const quotaEl=document.getElementById('quota');
+const connectionStatus=document.getElementById('connection-status');
+const connectionText=document.getElementById('connection-text');
+let activeTab='transcript';
+let activeSettingsTab='keys';
+let isConnected=false;
+
+function compactCount(v){return v===null?'—':new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(v)}
+
+function updateQuota(q){
+  if(!q){quotaEl.textContent='API quota pending';return}
+  if(q.tokensRemaining===null&&q.requestsRemaining===null){quotaEl.textContent=q.provider+' quota unavailable';return}
+  quotaEl.textContent=q.provider+' · TPM '+compactCount(q.tokensRemaining)+'/'+compactCount(q.tokensLimit)+' · RPD '+compactCount(q.requestsRemaining)+'/'+compactCount(q.requestsLimit)
+}
+
+function updateConnectionStatus(connected){
+  isConnected=connected;
+  connectionStatus.className='connection-status '+(connected?'connected':'disconnected');
+  connectionText.textContent=connected?'Connected':'Disconnected';
+  if(!connected){connectionStatus.title='Click to retry connection';connectionStatus.style.cursor='pointer'}
+  else{connectionStatus.title='Connected to overlay';connectionStatus.style.cursor='default'}
+}
+
+connectionStatus.addEventListener('click',()=>{if(!isConnected){connectionText.textContent='Retrying...';syncState()}});
+
+async function send(payload,quiet=false){
+  if(!token){if(!quiet)status.textContent='Pairing token missing.';return}
+  if(!quiet)status.textContent='Sending…';
+  try{
+    const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify(payload)});
+    if(!r.ok)throw new Error('Request rejected');
+    if(!quiet)status.textContent='Sent to overlay';
+  }catch(e){status.textContent='Could not reach overlay.'}
+}
+
+document.getElementById('form').addEventListener('submit',e=>{
+  e.preventDefault();
+  if(notes.value.trim()){send({type:'message',text:notes.value.trim(),forAi:document.getElementById('for-ai').checked});notes.value=''}
+});
+
+const slider=document.getElementById('scroll');
+let scrollTimer=0;
+let lastScrollSent=0;
+let scrollInFlight=false;
+let pendingScroll=null;
+
+function flushScroll(){
+  if(scrollInFlight||!pendingScroll)return;
+  scrollInFlight=true;
+  const next=pendingScroll;
+  pendingScroll=null;
+  void send({type:'scrollTo',progress:next.progress,view:next.view},true).finally(()=>{scrollInFlight=false;if(pendingScroll)flushScroll()})
+}
+
+function queueScroll(){
+  pendingScroll={progress:Number(slider.value)/1000,view:activeTab};
+  if(scrollTimer)return;
+  const delay=Math.max(0,20-(performance.now()-lastScrollSent));
+  scrollTimer=setTimeout(()=>{scrollTimer=0;lastScrollSent=performance.now();flushScroll()},delay)
+}
+
+slider.addEventListener('input',queueScroll);
+slider.addEventListener('change',()=>{
+  if(scrollTimer){clearTimeout(scrollTimer);scrollTimer=0}
+  pendingScroll={progress:Number(slider.value)/1000,view:activeTab};
+  lastScrollSent=performance.now();
+  flushScroll()
+});
+
+const auth={authorization:'Bearer '+token};
+const mode=document.getElementById('click-through');
+let lastChatFocus=0,pendingChatFocus=null,lastChatSnapshot='';
+
+async function getJson(path){
+  const r=await fetch(path,{headers:auth,cache:'no-store'});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  return r.json()
+}
+
+async function syncState(){
+  try{
+    const s=await getJson('/api/state');
+    mode.checked=s.clickThrough;
+    listen.textContent=s.listening?'Stop listening':'Start listening';
+    document.getElementById('chat-warning').style.display=s.chatConfigured?'none':'block';
+    if(s.chatFocus&&s.chatFocus.revision!==lastChatFocus){lastChatFocus=s.chatFocus.revision;pendingChatFocus=s.chatFocus.id;selectTab('chat')}
+    if(s.quota)updateQuota(s.quota);
+    updateConnectionStatus(true)
+  }catch(e){updateConnectionStatus(false);status.textContent='Could not read state'}
+}
+
+async function refreshTranscript(){
+  try{
+    const [lines,captions]=await Promise.all([getJson('/api/transcripts'),getJson('/api/live-captions')]);
+    transcript.value=lines.map(x=>new Date(x.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})+'  '+x.speaker+': '+x.text).join('\n');
+    const captionPanel=document.getElementById('phone-live-captions');
+    const captionLines=document.getElementById('phone-live-caption-lines');
+    captionLines.replaceChildren();
+    for(const caption of captions){
+      const row=document.createElement('p');row.className='phone-live-caption';
+      const speaker=document.createElement('strong');speaker.textContent=caption.speakerLabel?(caption.speakerLabel==='PENDING'?'Speaker pending':'Speaker '+caption.speakerLabel):'Speaker';
+      row.append(speaker,document.createTextNode(caption.text));captionLines.append(row)
+    }
+    captionPanel.hidden=captions.length===0;
+    updateConnectionStatus(true)
+  }catch(e){updateConnectionStatus(false);status.textContent='Could not load transcript'}
+}
+
+async function refreshChat(){
+  try{
+    const messages=await getJson('/api/chat');
+    const snapshot=JSON.stringify(messages);
+    if(snapshot!==lastChatSnapshot){
+      const nearBottom=chatFeed.scrollHeight-chatFeed.scrollTop-chatFeed.clientHeight<40;
+      chatFeed.replaceChildren();
+      for(const item of messages){
+        const bubble=document.createElement('article');
+        bubble.id='chat-'+item.id;
+        bubble.className='chat-message '+item.role;
+        const label=document.createElement('span');
+        label.className='chat-label';
+        label.textContent=item.source==='phone'?'Phone':item.role==='assistant'?'AI':item.source==='voice'?'Voice':'You';
+        bubble.append(label);
+        bubble.append(document.createTextNode(item.text));
+        chatFeed.appendChild(bubble)
+      }
+      lastChatSnapshot=snapshot;
+      if(nearBottom)chatFeed.scrollTop=chatFeed.scrollHeight
+    }
+    if(pendingChatFocus){document.getElementById('chat-'+pendingChatFocus)?.scrollIntoView({block:'nearest'});pendingChatFocus=null}
+    updateConnectionStatus(true)
+  }catch(e){updateConnectionStatus(false);status.textContent='Could not load chat'}
+}
+
+function selectTab(tab){
+  activeTab=tab;
+  for(const name of ['transcript','chat','ocr']){
+    document.getElementById(name+'-pane').hidden=tab!==name;
+    document.getElementById('tab-'+name).classList.toggle('active',tab===name)
+  }
+  if(tab==='transcript')refreshTranscript();
+  else if(tab==='chat')refreshChat();
+  else refreshOcr()
+}
+
+document.getElementById('tab-transcript').addEventListener('click',()=>selectTab('transcript'));
+document.getElementById('tab-chat').addEventListener('click',()=>selectTab('chat'));
+
+const ocrText=document.getElementById('ocr-text'),ocrStatus=document.getElementById('ocr-status'),ocrCapture=document.getElementById('ocr-capture'),ocrSend=document.getElementById('ocr-send');
+let ocrId=null,ocrBusy=false;
+
+async function refreshOcr(){
+  try{
+    const s=await getJson('/api/ocr');
+    ocrBusy=s.busy;
+    ocrCapture.disabled=s.busy;
+    const r=s.result;
+    if(s.busy){ocrId=null;ocrText.value='';ocrStatus.textContent='Reading desktop…'}
+    else if(r){
+      if(r.id!==ocrId){ocrId=r.id;ocrText.value=r.text}
+      ocrStatus.textContent=r.autoSent?'Sent to AI':(r.truncated?'Text shortened · ':'')+(r.durationMs/1000).toFixed(1)+'s'
+    }else{ocrId=null;ocrStatus.textContent=s.notice||'Capture desktop'}
+    ocrSend.disabled=s.busy||!r||r.autoSent||!ocrText.value.trim();
+    updateConnectionStatus(true)
+  }catch(e){updateConnectionStatus(false);ocrStatus.textContent='Could not load OCR state'}
+}
+
+async function ocrAction(payload){
+  try{
+    const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify(payload)});
+    if(!r.ok)throw new Error('Request rejected');
+    await refreshOcr()
+  }catch(e){ocrStatus.textContent='Could not reach overlay'}
+}
+
+document.getElementById('tab-ocr').addEventListener('click',()=>selectTab('ocr'));
+ocrCapture.addEventListener('click',()=>{ocrCapture.disabled=true;ocrStatus.textContent='Starting OCR…';void ocrAction({type:'ocrCapture'})});
+ocrText.addEventListener('input',()=>{ocrSend.disabled=ocrBusy||!ocrId||!ocrText.value.trim()});
+ocrSend.addEventListener('click',()=>{if(!ocrId||!ocrText.value.trim())return;ocrSend.disabled=true;void ocrAction({type:'ocrSend',id:ocrId,text:ocrText.value.trim()})});
+
+mode.addEventListener('change',()=>send({type:'clickThrough',enabled:mode.checked}).then(syncState));
+listen.addEventListener('click',()=>send({type:'toggleListening'}).then(()=>setTimeout(syncState,250)));
+document.getElementById('ask').addEventListener('click',()=>send({type:'askAI'}).then(()=>selectTab('chat')));
+document.getElementById('refresh-transcript').addEventListener('click',refreshTranscript);
+document.getElementById('copy-transcript').addEventListener('click',async()=>{
+  await refreshTranscript();
+  if(!transcript.value){status.textContent='No transcript yet';return}
+  try{await navigator.clipboard.writeText(transcript.value);status.textContent='Transcript copied'}
+  catch(e){transcript.focus();transcript.select();status.textContent='Transcript selected'}
+});
+
+// Settings panel
+const settingsPanel=document.getElementById('settings-panel');
+let editingKey=null;
+
+function selectSettingsTab(tab){
+  activeSettingsTab=tab;
+  for(const t of ['providers','voice','keys','context','qa','phone']){
+    document.getElementById(t+'-pane').hidden=t!==tab;
+    document.getElementById('settings-tab-'+t).classList.toggle('active',t===tab)
+  }
+  if(tab==='providers')loadProviders();
+  else if(tab==='voice')loadVoiceSettings();
+  else if(tab==='keys')loadApiKeys();
+  else if(tab==='context')loadContext();
+  else if(tab==='qa')loadInterviewQa();
+  else if(tab==='phone')loadPhoneInfo()
+}
+
+document.getElementById('settings-btn').addEventListener('click',()=>{settingsPanel.style.display='flex';selectSettingsTab('keys')});
+document.getElementById('settings-close').addEventListener('click',()=>{settingsPanel.style.display='none';document.getElementById('key-edit').style.display='none';document.getElementById('key-list').style.display='block'});
+
+document.getElementById('settings-tab-providers').addEventListener('click',()=>selectSettingsTab('providers'));
+document.getElementById('settings-tab-voice').addEventListener('click',()=>selectSettingsTab('voice'));
+document.getElementById('settings-tab-keys').addEventListener('click',()=>selectSettingsTab('keys'));
+document.getElementById('settings-tab-context').addEventListener('click',()=>selectSettingsTab('context'));
+document.getElementById('settings-tab-qa').addEventListener('click',()=>selectSettingsTab('qa'));
+document.getElementById('settings-tab-phone').addEventListener('click',()=>selectSettingsTab('phone'));
+
+// Providers
+async function loadProviders(){
+  try{
+    const llm=await getJson('/api/providers/llm');
+    const stt=await getJson('/api/providers/stt');
+    const presets=await getJson('/api/providers/presets');
+    fillPresetSelect('llm-preset',presets.llm);
+    fillPresetSelect('stt-preset',presets.stt);
+    
+    const llmList=document.getElementById('llm-list');
+    llmList.innerHTML='';
+    llm.forEach(p=>{
+      const item=document.createElement('div');
+      item.className='provider-item'+(p.active?' active':'');
+      const info=document.createElement('div');info.className='provider-item-info';
+      const name=document.createElement('div');name.className='provider-item-name';name.textContent=p.name;
+      const model=document.createElement('div');model.className='provider-item-model';model.textContent=p.model;info.append(name,model);item.append(info);
+      if(p.active){const badge=document.createElement('span');badge.className='active-badge';badge.textContent='Active';item.append(badge)}else{const button=document.createElement('button');button.textContent='Switch';button.addEventListener('click',()=>switchLlm(p.id));item.append(button)}
+      llmList.appendChild(item)
+    });
+    
+    const sttList=document.getElementById('stt-list');
+    sttList.innerHTML='';
+    stt.forEach(p=>{
+      const item=document.createElement('div');
+      item.className='provider-item'+(p.active?' active':'');
+      const info=document.createElement('div');info.className='provider-item-info';
+      const name=document.createElement('div');name.className='provider-item-name';name.textContent=p.name;
+      const model=document.createElement('div');model.className='provider-item-model';model.textContent=p.model;info.append(name,model);item.append(info);
+      if(p.active){const badge=document.createElement('span');badge.className='active-badge';badge.textContent='Active';item.append(badge)}else{const button=document.createElement('button');button.textContent='Switch';button.addEventListener('click',()=>switchStt(p.id));item.append(button)}
+      sttList.appendChild(item)
+    })
+  }catch(e){status.textContent='Could not load providers'}
+}
+
+function fillPresetSelect(id,presets){
+  const select=document.getElementById(id);
+  const current=select.value;
+  select.replaceChildren();
+  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Choose provider…';select.append(placeholder);
+  for(const preset of presets){const option=document.createElement('option');option.value=preset.name;option.textContent=preset.name+' · '+preset.model;option.dataset.requiresKey=String(preset.requiresApiKey);option.title=preset.notes||'';select.append(option)}
+  if([...select.options].some(option=>option.value===current))select.value=current;
+}
+
+function updatePresetKeyField(selectId,keyId){
+  const select=document.getElementById(selectId),key=document.getElementById(keyId);
+  const selected=select.options[select.selectedIndex];
+  const required=selected?.dataset.requiresKey!=='false';
+  key.disabled=!required;key.required=required;
+  key.placeholder=required?'Enter provider API key':'API key not required for this provider';
+}
+
+async function addProvider(kind){
+  const prefix=kind==='llm'?'llm':'stt',select=document.getElementById(prefix+'-preset'),key=document.getElementById(prefix+'-api-key');
+  const message=document.getElementById(prefix+'-provider-status'),button=document.getElementById('save-add-'+kind);
+  const preset=select.value,apiKey=key.value.trim();
+  if(!preset){message.textContent='Choose a provider first';return}
+  if(!apiKey&&select.options[select.selectedIndex]?.dataset.requiresKey!=='false'){message.textContent='Enter the provider API key';return}
+  button.disabled=true;message.textContent='Adding provider…';
+  try{
+    const response=await fetch('/api/providers/add-'+kind,{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify({preset,apiKey})});
+    const result=await response.json();
+    if(!response.ok||!result.success)throw new Error(result.error||'Could not add provider');
+    key.value='';select.value='';document.getElementById('add-'+kind+'-form').hidden=true;
+    message.textContent='Provider added. Select Switch to make it active.';
+    await loadProviders()
+  }catch(e){message.textContent=e instanceof Error?e.message:'Could not add provider'}
+  finally{button.disabled=false}
+}
+
+document.getElementById('add-llm-provider').addEventListener('click',()=>{document.getElementById('add-llm-form').hidden=false;document.getElementById('llm-provider-status').textContent='';updatePresetKeyField('llm-preset','llm-api-key')});
+document.getElementById('add-stt-provider').addEventListener('click',()=>{document.getElementById('add-stt-form').hidden=false;document.getElementById('stt-provider-status').textContent='';updatePresetKeyField('stt-preset','stt-api-key')});
+document.getElementById('cancel-add-llm').addEventListener('click',()=>{document.getElementById('add-llm-form').hidden=true});
+document.getElementById('cancel-add-stt').addEventListener('click',()=>{document.getElementById('add-stt-form').hidden=true});
+document.getElementById('llm-preset').addEventListener('change',()=>updatePresetKeyField('llm-preset','llm-api-key'));
+document.getElementById('stt-preset').addEventListener('change',()=>updatePresetKeyField('stt-preset','stt-api-key'));
+document.getElementById('save-add-llm').addEventListener('click',()=>addProvider('llm'));
+document.getElementById('save-add-stt').addEventListener('click',()=>addProvider('stt'));
+
+async function switchLlm(id){
+  try{
+    const r=await fetch('/api/providers/switch-llm',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify({profileId:id})});
+    const result=await r.json();
+    if(result.success){status.textContent='LLM provider switched';loadProviders()}
+    else status.textContent=result.error||'Switch failed'
+  }catch(e){status.textContent='Could not switch provider'}
+}
+
+async function switchStt(id){
+  try{
+    const r=await fetch('/api/providers/switch-stt',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify({profileId:id})});
+    const result=await r.json();
+    if(result.success){status.textContent='STT provider switched';loadProviders()}
+    else status.textContent=result.error||'Switch failed'
+  }catch(e){status.textContent='Could not switch provider'}
+}
+
+// Voice settings
+async function loadVoiceSettings(){
+  try{
+    const v=await getJson('/api/voice/settings');
+    document.getElementById('live-captions-enabled').checked=v.enabled;
+    document.getElementById('live-captions-provider').value=v.provider;
+    document.getElementById('live-captions-provider').disabled=!v.enabled
+  }catch(e){status.textContent='Could not load voice settings'}
+}
+
+document.getElementById('live-captions-enabled').addEventListener('change',e=>{
+  document.getElementById('live-captions-provider').disabled=!e.target.checked
+});
+
+document.getElementById('save-voice-settings').addEventListener('click',async()=>{
+  try{
+    const enabled=document.getElementById('live-captions-enabled').checked;
+    const provider=document.getElementById('live-captions-provider').value;
+    const r=await fetch('/api/voice/settings',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify({enabled,provider})});
+    const result=await r.json();
+    if(result.success)status.textContent='Voice settings saved. Restart listening to apply.';
+    else status.textContent=result.error||'Save failed'
+  }catch(e){status.textContent='Could not save voice settings'}
+});
+
+// API Keys
+async function loadApiKeys(){
+  try{
+    const keys=await getJson('/api/keys');
+    const keyList=document.getElementById('key-list');
+    keyList.innerHTML='';
+    for(const k of keys){
+      const item=document.createElement('div');
+      item.className='key-item';
+      item.innerHTML='<div class="key-item-info"><div class="key-item-label">'+k.label+'</div><div class="key-item-value">'+(k.value||'Not set')+'</div></div><button>'+(k.value?'Update':'Add')+'</button>';
+      item.querySelector('button').addEventListener('click',()=>{
+        editingKey=k;
+        document.getElementById('key-edit-label').textContent=k.label;
+        document.getElementById('key-input').value='';
+        document.getElementById('key-error').style.display='none';
+        document.getElementById('key-edit').style.display='block';
+        document.getElementById('key-list').style.display='none'
+      });
+      keyList.appendChild(item)
+    }
+  }catch(e){status.textContent='Could not load keys'}
+}
+
+document.getElementById('key-cancel').addEventListener('click',()=>{
+  document.getElementById('key-edit').style.display='none';
+  document.getElementById('key-list').style.display='block';
+  editingKey=null
+});
+
+document.getElementById('key-save').addEventListener('click',async()=>{
+  if(!editingKey||!document.getElementById('key-input').value.trim())return;
+  const saveBtn=document.getElementById('key-save');
+  saveBtn.disabled=true;
+  saveBtn.textContent='Verifying...';
+  document.getElementById('key-error').style.display='none';
+  try{
+    const verifyRes=await fetch('/api/verify-key',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify({name:editingKey.name,value:document.getElementById('key-input').value.trim()})});
+    const vr=await verifyRes.json();
+    if(!vr.valid){
+      document.getElementById('key-error').textContent=vr.error||'Invalid API key';
+      document.getElementById('key-error').style.display='block';
+      saveBtn.disabled=false;
+      saveBtn.textContent='Save';
+      return
+    }
+    const saveRes=await fetch('/api/save-key',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify({name:editingKey.name,value:document.getElementById('key-input').value.trim()})});
+    const sr=await saveRes.json();
+    if(!sr.success){
+      document.getElementById('key-error').textContent=sr.error||'Failed to save';
+      document.getElementById('key-error').style.display='block';
+      saveBtn.disabled=false;
+      saveBtn.textContent='Save';
+      return
+    }
+    status.textContent='API key saved';
+    document.getElementById('key-edit').style.display='none';
+    document.getElementById('key-list').style.display='block';
+    editingKey=null;
+    loadApiKeys()
+  }catch(e){
+    document.getElementById('key-error').textContent='Network error';
+    document.getElementById('key-error').style.display='block'
+  }finally{
+    saveBtn.disabled=false;
+    saveBtn.textContent='Save'
+  }
+});
+
+// Context
+async function loadContext(){
+  try{
+    const c=await getJson('/api/context');
+    document.getElementById('context-enabled').checked=c.enabled;
+    document.getElementById('context-text').value=c.text;
+    document.getElementById('context-text').disabled=!c.enabled;
+    document.getElementById('save-context').disabled=!c.enabled
+  }catch(e){status.textContent='Could not load context'}
+}
+
+document.getElementById('context-enabled').addEventListener('change',e=>{
+  document.getElementById('context-text').disabled=!e.target.checked;
+  document.getElementById('save-context').disabled=!e.target.checked
+});
+
+document.getElementById('save-context').addEventListener('click',async()=>{
+  try{
+    const text=document.getElementById('context-text').value;
+    const r=await fetch('/api/context',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify({text})});
+    const result=await r.json();
+    if(result.success)status.textContent='Context saved';
+    else status.textContent=result.error||'Save failed'
+  }catch(e){status.textContent='Could not save context'}
+});
+
+// Interview Q&A bank
+async function loadInterviewQa(){
+  try{
+    const bank=await getJson('/api/interview-qa');
+    const summary=document.getElementById('qa-bank-summary');
+    summary.textContent=bank.count+' stored answers · '+bank.categories.length+' categories · '+bank.reviewCount+' flagged to verify';
+    if(bank.sourceFiles.length)summary.textContent+=' · Files: '+bank.sourceFiles.join(', ');
+  }catch(e){document.getElementById('qa-bank-summary').textContent='Could not load the interview Q&A bank'}
+}
+
+document.getElementById('qa-upload').addEventListener('change',async e=>{
+  const input=e.target;
+  const file=input.files&&input.files[0];
+  if(!file)return;
+  const qaStatus=document.getElementById('qa-upload-status');
+  if(file.size>2*1024*1024){qaStatus.textContent='JSON file must be 2 MB or smaller';input.value='';return}
+  qaStatus.textContent='Importing '+file.name+'…';
+  try{
+    const jsonText=await file.text();
+    const response=await fetch('/api/interview-qa/import',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+token},body:JSON.stringify({fileName:file.name,jsonText})});
+    const result=await response.json();
+    if(!response.ok||!result.success){qaStatus.textContent=result.error||'Could not import this JSON file';return}
+    qaStatus.textContent='Added '+result.added+' and updated '+result.updated+' entries · '+result.total+' stored';
+    await loadInterviewQa()
+  }catch(e){qaStatus.textContent='Could not upload the JSON file'}
+  finally{input.value=''}
+});
+
+// Phone info
+async function loadPhoneInfo(){
+  const qrDisplay=document.getElementById('qr-display');
+  const urlDisplay=document.getElementById('pairing-url-display');
+  qrDisplay.innerHTML='<p style="color:#98a2b2;font-size:14px;">This IS the phone remote. Scan the QR code from the desktop overlay to connect.</p>';
+  urlDisplay.textContent=location.origin+location.pathname+location.search
+}
+
+syncState();
+refreshTranscript();
+refreshChat();
+setInterval(syncState,2500);
+setInterval(()=>{
+  if(activeTab==='transcript')refreshTranscript();
+  else if(activeTab==='chat')refreshChat();
+  else refreshOcr()
+},1500);
+</script>
+
+</body></html>

@@ -1,12 +1,15 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
-import type { AppEventMap, Speaker, VoiceNotice, VoiceSegment, VoiceServiceState, VoiceState, VoiceTranscript } from '../../shared/voiceProtocol';
-import type { VoiceCaptureSettings, SttSettings } from '../../shared/settings';
+import { createHash, randomUUID } from 'node:crypto';
+import type { AppEventMap, Speaker, VoiceNotice, VoiceSegment, VoiceServiceState, VoiceState, VoiceTranscript, LiveCaptionLine } from '../../shared/voiceProtocol';
+import type { VoiceCaptureSettings, SttSettings, LiveCaptionsSettings } from '../../shared/settings';
 import { EventBus } from './eventBus';
 import { SettingsStore } from './settingsStore';
 import { SecretStore } from './secretStore';
 import { AudioFormatError, ProviderHttpError, type SttProvider, type SttRequest } from '../providers/sttProvider';
+import { type StreamingSttProvider, type StreamingSttSession, type StreamingSttSessionEvent } from '../providers/streamingSttProvider';
+import { SherpaOnnxStreamingProvider } from '../providers/sherpaOnnxStreamingProvider';
+import { AssemblyAiStreamingProvider } from '../providers/assemblyAiStreamingProvider';
 import { ChatService } from './chatService';
 import { SttProfileResolver } from '../providers/profileResolver';
 
@@ -14,7 +17,15 @@ type QueuedSegment = VoiceSegment & { retryable: boolean };
 
 export class VoiceService {
   private readonly resolver = new SttProfileResolver();
+  private readonly streamingProviders: Map<string, StreamingSttProvider> = new Map([
+    ['sherpa-onnx', new SherpaOnnxStreamingProvider()],
+    ['assemblyai', new AssemblyAiStreamingProvider()],
+  ]);
+  private streamingSession: StreamingSttSession | null = null;
+  private currentLiveCaptionId: string | null = null;
   private readonly transcripts: VoiceTranscript[] = [];
+  private readonly liveCaptions: LiveCaptionLine[] = [];
+  private lastLiveCaptionError: string | null = null;
   private readonly queue: QueuedSegment[] = [];
   private processing = false;
   private controller: AbortController | null = null;
@@ -49,9 +60,13 @@ export class VoiceService {
     return this.transcripts.map((line) => ({ ...line }));
   }
 
+  get liveCaptionSnapshot(): LiveCaptionLine[] {
+    return this.liveCaptions.map((line) => ({ ...line }));
+  }
+
   get captureSettings(): VoiceCaptureSettings {
-    const { source, mimeType, silenceThreshold, vadIntervalMs, endSilenceMs, maxUtteranceMs, minSpeechMs, prerollMs, analyserFftSize, restartBaseMs, restartMaxMs, restartDebounceMs } = this.settings.current.voice;
-    return { source, mimeType, silenceThreshold, vadIntervalMs, endSilenceMs, maxUtteranceMs, minSpeechMs, prerollMs, analyserFftSize, restartBaseMs, restartMaxMs, restartDebounceMs };
+    const { source, mimeType, silenceThreshold, vadIntervalMs, endSilenceMs, maxUtteranceMs, maxContinuousUtteranceMs, minSpeechMs, prerollMs, analyserFftSize, restartBaseMs, restartMaxMs, restartDebounceMs } = this.settings.current.voice;
+    return { source, mimeType, silenceThreshold, vadIntervalMs, endSilenceMs, maxUtteranceMs, maxContinuousUtteranceMs, minSpeechMs, prerollMs, analyserFftSize, restartBaseMs, restartMaxMs, restartDebounceMs };
   }
 
   async toggle(): Promise<void> {
@@ -64,6 +79,8 @@ export class VoiceService {
 
   async start(): Promise<void> {
     if (this.serviceState !== 'idle') return;
+    this.liveCaptions.length = 0;
+    this.currentLiveCaptionId = null;
     const voice = this.settings.current.voice;
     const stt = this.settings.current.stt;
     const profile = stt.profiles.find((p) => p.id === stt.activeProfileId) ?? stt.profiles[0];
@@ -93,7 +110,94 @@ export class VoiceService {
       this.consentReminderShown = true;
       this.notice(voice.consentReminderText, 'consent', true);
     }
+
+    // Start streaming session if enabled
+    if (voice.liveCaptions.enabled && voice.liveCaptions.provider !== 'none') {
+      await this.startStreaming(voice.liveCaptions);
+    }
+
     this.bus.emit('voice:capture-start', this.captureSettings);
+  }
+
+  private async startStreaming(config: LiveCaptionsSettings): Promise<void> {
+    const provider = this.streamingProviders.get(config.provider);
+    if (!provider) return;
+
+    try {
+      let apiKey: string | null = null;
+      if (config.provider === 'assemblyai' && config.apiKeyName) {
+        apiKey = await this.secrets.get(config.apiKeyName);
+      }
+      
+      const session = await provider.start(this.settings.current.voice, apiKey);
+      this.streamingSession = session;
+      this.lastLiveCaptionError = null;
+      
+      session.on('event', this.handleStreamingEvent.bind(this));
+    } catch (error) {
+      this.notice('Could not start live captions: ' + (error instanceof Error ? error.message : String(error)), 'warning');
+    }
+  }
+
+  private handleStreamingEvent(event: StreamingSttSessionEvent): void {
+    if (this.serviceState === 'idle') return;
+
+    switch (event.type) {
+      case 'partial':
+      case 'final': {
+        const id = this.currentLiveCaptionId ?? randomUUID();
+        
+        if (event.type === 'partial') {
+          this.currentLiveCaptionId = id;
+        } else {
+          this.currentLiveCaptionId = null;
+        }
+
+        const caption: LiveCaptionLine = {
+          id,
+          text: event.text,
+          speaker: 'them',
+          ...(event.speakerLabel ? { speakerLabel: event.speakerLabel } : {}),
+          at: new Date(event.timestamp).toISOString(),
+          partial: event.type === 'partial',
+        };
+
+        const existingIndex = this.liveCaptions.findIndex((line) => line.id === id);
+        if (existingIndex >= 0) this.liveCaptions[existingIndex] = caption;
+        else this.liveCaptions.push(caption);
+        if (this.liveCaptions.length > 30) this.liveCaptions.shift();
+        
+        this.bus.emit('voice:live-caption', caption);
+        break;
+      }
+      case 'error':
+        console.error('Streaming STT error:', event.error);
+        if (this.lastLiveCaptionError !== event.error.message) {
+          this.lastLiveCaptionError = event.error.message;
+          this.notice('Live captions stopped: ' + event.error.message, 'warning');
+        }
+        break;
+      case 'closed':
+        this.streamingSession = null;
+        this.currentLiveCaptionId = null;
+        break;
+    }
+  }
+
+  feedStreamingAudio(samples: Float32Array, sampleRate: number): void {
+    if (this.streamingSession && this.serviceState === 'listening') {
+      this.streamingSession.acceptWaveform(samples, sampleRate);
+    }
+  }
+
+  async applyLiveCaptionSettings(): Promise<void> {
+    this.streamingSession?.close();
+    this.streamingSession = null;
+    this.currentLiveCaptionId = null;
+    const live = this.settings.current.voice.liveCaptions;
+    if (this.serviceState === 'listening' && live.enabled && live.provider !== 'none') {
+      await this.startStreaming(live);
+    }
   }
 
   async stop(): Promise<void> {
@@ -123,6 +227,14 @@ export class VoiceService {
       clearTimeout(this.flushTimeoutTimer);
       this.flushTimeoutTimer = null;
     }
+    
+    // Close streaming session
+    if (this.streamingSession) {
+      this.streamingSession.close();
+      this.streamingSession = null;
+      this.currentLiveCaptionId = null;
+    }
+
     this.serviceState = 'idle';
     this.controller?.abort();
     this.controller = null;
@@ -160,9 +272,26 @@ export class VoiceService {
 
   async askAboutRecentLines(): Promise<void> {
     const voice = this.settings.current.voice;
-    const lines = this.transcripts.slice(-voice.askLastLines);
+    const captions = this.liveCaptions
+      .filter((caption) => caption.text.trim().length > 0)
+      .slice(-voice.askLastLines)
+      .map((caption): VoiceTranscript => {
+        const text = caption.text.trim();
+        const revision = createHash('sha256').update(text).digest('hex').slice(0, 16);
+        return {
+          // Include the text version in the identity so a later completed caption
+          // can be requested after an earlier partial without reusing stale text.
+          id: `live-caption:${caption.id}:${revision}`,
+          text,
+          speaker: caption.speaker,
+          ...(caption.speakerLabel ? { speakerLabel: caption.speakerLabel } : {}),
+          at: caption.at,
+          reason: 'silence',
+        };
+      });
+    const lines = captions.length > 0 ? captions : this.transcripts.slice(-voice.askLastLines);
     if (lines.length === 0) {
-      this.notice('There are no transcript lines to ask about yet.', 'info');
+      this.notice('There are no transcript or live caption lines to ask about yet.', 'info');
       return;
     }
     this.chat.askAboutTranscript(lines, voice.askPrompt);

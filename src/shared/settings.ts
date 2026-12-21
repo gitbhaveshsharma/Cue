@@ -83,6 +83,12 @@ const sttSettingsSchema = z.object({
   activeProfileId: z.string().default("default-stt"),
 });
 
+const liveCaptionsSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  provider: z.enum(["sherpa-onnx", "assemblyai", "none"]).default("sherpa-onnx"),
+  apiKeyName: z.string().default("ASSEMBLYAI_API_KEY"),
+});
+
 const voiceSettingsSchema = z.object({
   source: z.enum(["system", "mic", "both"]).default("system"),
   mimeType: z.string().min(1).default("audio/webm;codecs=opus"),
@@ -93,9 +99,10 @@ const voiceSettingsSchema = z.object({
   transcriptionBatchSize: z.number().int().min(2).max(10).default(3),
   silenceThreshold: z.number().min(0).max(1).default(0.012),
   vadIntervalMs: z.number().int().min(10).max(500).default(50),
-  endSilenceMs: z.number().int().min(500).max(10000).default(2000),
-  maxUtteranceMs: z.number().int().min(5000).max(60000).default(25000),
-  minSpeechMs: z.number().int().min(100).max(5000).default(300),
+  endSilenceMs: z.number().int().min(500).max(10000).default(1500),
+  maxUtteranceMs: z.number().int().min(5000).max(60000).default(10000),
+  maxContinuousUtteranceMs: z.number().int().min(5000).max(60000).default(15000),
+  minSpeechMs: z.number().int().min(100).max(5000).default(200),
   prerollMs: z.number().int().min(0).max(2000).default(500),
   analysisIntervalMs: z.number().int().min(10).max(500).default(50),
   analyserFftSize: z.number().int().min(32).max(32768).default(2048),
@@ -132,6 +139,8 @@ const voiceSettingsSchema = z.object({
     ),
   consentReminderDismissed: z.boolean().default(false),
   toggleHotkey: z.string().default("Control+4"),
+  autoStartOnSpeech: z.boolean().default(false),
+  liveCaptions: liveCaptionsSettingsSchema.default(liveCaptionsSettingsSchema.parse({})),
 });
 
 const defaultVoiceSettings = voiceSettingsSchema.parse({});
@@ -226,6 +235,7 @@ export const appSettingsSchema = z.object({
 
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 export type VoiceSettings = AppSettings["voice"];
+export type LiveCaptionsSettings = VoiceSettings["liveCaptions"];
 export type LlmSettings = AppSettings["llm"];
 export type LlmProfile = z.infer<typeof llmProfileSchema>;
 export type SttSettings = AppSettings["stt"];
@@ -267,6 +277,7 @@ export type VoiceCaptureSettings = Pick<
   | "vadIntervalMs"
   | "endSilenceMs"
   | "maxUtteranceMs"
+  | "maxContinuousUtteranceMs"
   | "minSpeechMs"
   | "prerollMs"
   | "analyserFftSize"

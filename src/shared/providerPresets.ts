@@ -168,4 +168,14 @@ export const sttPresets: SttPreset[] = [
     notes: 'Fast transcription. Free tier trains on data.',
     verifyModelId: true,
   },
+  {
+    name: 'AssemblyAI',
+    kind: 'openai-compatible',
+    baseUrl: 'https://api.assemblyai.com/v2',
+    model: 'best',
+    suggestedApiKeyName: 'ASSEMBLYAI_API_KEY',
+    language: '',
+    notes: 'High-accuracy cloud transcription. Also used for streaming live captions.',
+    verifyModelId: false,
+  },
 ];

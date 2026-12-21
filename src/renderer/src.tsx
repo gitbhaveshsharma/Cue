@@ -3,11 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import * as QRCode from 'qrcode';
 import type { OverlayState, RemoteAction } from '../preload';
-import type { ChatMessage, ChatQuota, VoiceNotice, VoiceState, VoiceTranscript, VoiceUiSettings } from '../shared/voiceProtocol';
+import type { ChatMessage, ChatQuota, VoiceNotice, VoiceState, VoiceTranscript, LiveCaptionLine, VoiceUiSettings } from '../shared/voiceProtocol';
 import './style.css';
 import { useVoiceCapture } from './voice/useVoiceCapture';
 import { markdownToHtml } from '../shared/markdown';
 import type { ShortcutBindings } from '../shared/settings';
+import type { InterviewQaInfo } from '../shared/interviewQa';
 
 type ChatFeedItem = { id: string; text: string; from: 'phone' | 'user' | 'assistant' | 'voice'; at: string };
 
@@ -26,11 +27,12 @@ function App() {
   useVoiceCapture();
   const [state, setState] = useState(initialOverlayState);
   const [voiceState, setVoiceState] = useState(initialVoiceState);
-  const [voiceSettings, setVoiceSettings] = useState<VoiceUiSettings>({ source: 'system', autoSend: false, askLastLines: 10, toggleHotkey: 'Control+Shift+F7', persistTranscripts: false, maxTranscriptLines: 500, autoSendOnStop: false });
+  const [voiceSettings, setVoiceSettings] = useState<VoiceUiSettings>({ source: 'system', autoSend: false, askLastLines: 10, toggleHotkey: 'Control+Shift+F7', persistTranscripts: false, maxTranscriptLines: 500, autoSendOnStop: false, liveCaptions: { enabled: false, provider: 'sherpa-onnx' } });
   const [shortcuts, setShortcuts] = useState<ShortcutBindings | null>(null);
   const voiceSettingsRef = useRef(voiceSettings);
   voiceSettingsRef.current = voiceSettings;
   const [transcripts, setTranscripts] = useState<VoiceTranscript[]>([]);
+  const [liveCaptions, setLiveCaptions] = useState<LiveCaptionLine[]>([]);
   const [notices, setNotices] = useState<VoiceNotice[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatFeedItem[]>([]);
   const [chatQuota, setChatQuota] = useState<ChatQuota | null>(null);
@@ -44,7 +46,10 @@ function App() {
   const [phoneError, setPhoneError] = useState('');
   const [phonePanelOpen, setPhonePanelOpen] = useState(false);
   const [settingsPanelOpen, setSettingsPanelOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'providers' | 'keys' | 'context'>('providers');
+  const [settingsTab, setSettingsTab] = useState<'providers' | 'voice' | 'keys' | 'context' | 'qa'>('providers');
+  const [interviewQaInfo, setInterviewQaInfo] = useState<InterviewQaInfo>({ count: 0, reviewCount: 0, categories: [], sourceFiles: [], updatedAt: null });
+  const [interviewQaBusy, setInterviewQaBusy] = useState(false);
+  const [interviewQaMessage, setInterviewQaMessage] = useState('');
   const [llmProfiles, setLlmProfiles] = useState<Array<{ id: string; name: string; model: string; active: boolean }>>([]);
   const [sttProfiles, setSttProfiles] = useState<Array<{ id: string; name: string; model: string; active: boolean }>>([]);
   const [showAddLlmForm, setShowAddLlmForm] = useState(false);
@@ -77,6 +82,10 @@ function App() {
   const [contextShowPresetForm, setContextShowPresetForm] = useState(false);
   const [contextShowPrivacyNotice, setContextShowPrivacyNotice] = useState(false);
   
+  // Live captions settings
+  const [liveCaptionsEnabled, setLiveCaptionsEnabled] = useState(false);
+  const [liveCaptionsProvider, setLiveCaptionsProvider] = useState<'sherpa-onnx' | 'assemblyai' | 'none'>('sherpa-onnx');
+  
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   const [copyStatus, setCopyStatus] = useState('');
@@ -97,6 +106,17 @@ function App() {
       if (event.type === 'voice:state') setVoiceState(event.payload);
       if (event.type === 'voice:speaking') setVoiceState((current) => ({ ...current, speaking: event.payload }));
       if (event.type === 'voice:transcript') setTranscripts((current) => [...current, event.payload].slice(-voiceSettingsRef.current.maxTranscriptLines));
+      if (event.type === 'voice:live-caption') {
+        setLiveCaptions((current) => {
+          const existing = current.findIndex((c) => c.id === event.payload.id);
+          if (existing >= 0) {
+            const updated = [...current];
+            updated[existing] = event.payload;
+            return updated;
+          }
+          return [...current, event.payload].slice(-20);
+        });
+      }
       if (event.type === 'voice:notice') setNotices((current) => [...current, event.payload].slice(-4));
       if (event.type === 'chat:quota') setChatQuota(event.payload);
       if (event.type === 'chat:reuse') {
@@ -152,7 +172,11 @@ function App() {
     void window.overlay.getState().then(setState).catch(() => undefined);
     void window.overlay.getShortcuts().then(setShortcuts).catch(() => undefined);
     void window.overlay.getVoiceState().then(setVoiceState).catch(() => undefined);
-    void window.overlay.getVoiceSettings().then(setVoiceSettings).catch(() => undefined);
+    void window.overlay.getVoiceSettings().then((settings) => {
+      setVoiceSettings(settings);
+      setLiveCaptionsEnabled(settings.liveCaptions.enabled);
+      setLiveCaptionsProvider(settings.liveCaptions.provider);
+    }).catch(() => undefined);
     void window.overlay.getChatQuota().then(setChatQuota).catch(() => undefined);
     return () => { unsubscribeState(); unsubscribeRemote(); unsubscribeApp(); };
   }, []);
@@ -160,6 +184,9 @@ function App() {
   useEffect(() => {
     if (activeTab === 'transcript' && transcriptRef.current) transcriptRef.current.scrollTo({ top: transcriptRef.current.scrollHeight, behavior: 'smooth' });
   }, [transcripts.length, activeTab]);
+  useEffect(() => {
+    if (activeTab === 'transcript' && transcriptRef.current) transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight;
+  }, [liveCaptions, activeTab]);
   useEffect(() => {
     if (activeTab === 'chat' && chatRef.current) chatRef.current.scrollTo({ top: chatRef.current.scrollHeight, behavior: 'smooth' });
   }, [chatMessages, activeTab]);
@@ -262,6 +289,32 @@ function App() {
     } catch (error) {
       const notice: VoiceNotice = { id: String(Date.now()), text: 'Could not load settings.', kind: 'error', dismissible: true };
       setNotices((current) => [...current, notice].slice(-4));
+    }
+  }
+
+  async function refreshInterviewQaInfo(): Promise<void> {
+    try {
+      setInterviewQaInfo(await window.overlay.getInterviewQaInfo());
+    } catch {
+      setInterviewQaMessage('Could not load the interview Q&A bank.');
+    }
+  }
+
+  async function importInterviewQa(): Promise<void> {
+    setInterviewQaBusy(true);
+    setInterviewQaMessage('Choose a JSON file to add or update interview answers.');
+    try {
+      const result = await window.overlay.importInterviewQa();
+      if (!result.success) {
+        if (result.error !== 'Import canceled.') setInterviewQaMessage(result.error || 'Could not import the JSON file.');
+        return;
+      }
+      await refreshInterviewQaInfo();
+      setInterviewQaMessage(`Imported ${result.added ?? 0} new and updated ${result.updated ?? 0} entries. ${result.total ?? 0} stored.`);
+    } catch (error) {
+      setInterviewQaMessage(error instanceof Error ? error.message : 'Could not import the JSON file.');
+    } finally {
+      setInterviewQaBusy(false);
     }
   }
 
@@ -459,12 +512,31 @@ function App() {
   async function copyTranscripts(): Promise<void> {
     const text = transcripts.map((line) => `${formatTime(line.at)}  ${line.speaker}: ${line.text}`).join('\n');
     if (!text) return;
+    
     try {
-      await navigator.clipboard.writeText(text);
-      setCopyStatus('Copied');
-      window.setTimeout(() => setCopyStatus(''), 1500);
+      // With focusable:false, we need to use a different approach
+      // Create a temporary textarea, select it, and use execCommand
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      
+      const success = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      
+      if (success) {
+        setCopyStatus('Copied');
+        window.setTimeout(() => setCopyStatus(''), 1500);
+      } else {
+        // Fallback to clipboard API
+        await navigator.clipboard.writeText(text);
+        setCopyStatus('Copied');
+        window.setTimeout(() => setCopyStatus(''), 1500);
+      }
     } catch {
-      setCopyStatus('Clipboard unavailable');
+      setCopyStatus('Copy failed - click to focus first');
       window.setTimeout(() => setCopyStatus(''), 2500);
     }
   }
@@ -826,6 +898,17 @@ function App() {
             <p>{line.text}</p>
           </article>
         ))}
+        {liveCaptions.length > 0 && (
+          <div className="live-captions-container" aria-label="Live captions">
+            <div className="live-captions-heading"><span className="live-indicator">●</span> Live captions</div>
+            {liveCaptions.slice(-3).map((caption) => (
+              <article key={caption.id} className={`live-caption ${caption.partial ? 'partial' : 'final'}`}>
+                <strong className="live-caption-speaker">{caption.speakerLabel ? (caption.speakerLabel === 'PENDING' ? 'Speaker pending' : `Speaker ${caption.speakerLabel}`) : 'Speaker'}</strong>
+                <p>{caption.text}</p>
+              </article>
+            ))}
+          </div>
+        )}
       </section> : <section className="chat-feed" ref={chatRef} aria-label="Chat messages">
         {chatMessages.length === 0 ? <div className="empty-state"><span className="empty-dot" /><p>Ask about the meeting or send a message.</p></div> : chatMessages.map((message) => (
           <article key={message.id} id={'chat-' + message.id} className={`message from-${message.from}`}>
@@ -838,7 +921,7 @@ function App() {
       </section>}
 
       {activeTab === 'transcript' ? <div className="transcript-actions">
-        <button disabled={transcripts.length === 0} onClick={() => void window.overlay.askAboutRecentVoice()}>Ask AI about last {voiceSettings.askLastLines} lines</button>
+        <button disabled={transcripts.length === 0 && liveCaptions.length === 0} onClick={() => void window.overlay.askAboutRecentVoice()}>Ask AI about recent lines</button>
         <button disabled={transcripts.length === 0} onClick={() => void copyTranscripts()}>{copyStatus || 'Copy'}</button>
       </div> : <>
       {ocrPreview && <section className="ocr-preview" aria-label="Captured text">
@@ -868,9 +951,57 @@ function App() {
         
         <nav className="settings-tabs">
           <button className={settingsTab === 'providers' ? 'active' : ''} onClick={() => setSettingsTab('providers')}>Providers</button>
+          <button className={settingsTab === 'voice' ? 'active' : ''} onClick={() => setSettingsTab('voice')}>Voice</button>
           <button className={settingsTab === 'keys' ? 'active' : ''} onClick={() => setSettingsTab('keys')}>API Keys</button>
           <button className={settingsTab === 'context' ? 'active' : ''} onClick={() => setSettingsTab('context')}>Context</button>
+          <button className={settingsTab === 'qa' ? 'active' : ''} onClick={() => { setSettingsTab('qa'); void refreshInterviewQaInfo(); }}>Q&A</button>
         </nav>
+        
+        {settingsTab === 'voice' && (<div className="voice-settings">
+          <div className="voice-section">
+            <h3>Live Captions (Real-Time Streaming)</h3>
+            <div className="voice-controls">
+              <label className="voice-toggle">
+                <input type="checkbox" checked={liveCaptionsEnabled} onChange={(e) => setLiveCaptionsEnabled(e.target.checked)} />
+                <span>Enable live captions</span>
+              </label>
+            </div>
+            
+            <div className="voice-provider-select">
+              <label>Streaming Provider:</label>
+              <select value={liveCaptionsProvider} onChange={(e) => setLiveCaptionsProvider(e.target.value as 'sherpa-onnx' | 'assemblyai' | 'none')} disabled={!liveCaptionsEnabled}>
+                <option value="sherpa-onnx">Sherpa-ONNX (Offline)</option>
+                <option value="assemblyai">AssemblyAI (Cloud)</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+            
+            <div className="provider-note">
+              <strong>Sherpa-ONNX (Offline):</strong> 100% local streaming transcription. Models auto-download on first use (~60MB). No API key needed. Full privacy.
+            </div>
+            
+            <div className="provider-note">
+              <strong>AssemblyAI (Cloud):</strong> Live captions include speaker labels such as Speaker A and Speaker B. Requires <code>ASSEMBLYAI_API_KEY</code> in API Keys tab.
+            </div>
+            
+            <div className="provider-note">
+              <strong>How it works:</strong> Live captions appear instantly while speaking (green pulsing indicator). When you pause, the accurate batch transcription replaces the live caption. This gives immediate feedback while maintaining high accuracy.
+            </div>
+            
+            <div className="voice-actions">
+              <button onClick={async () => {
+                const result = await window.overlay.saveLiveCaptionSettings(liveCaptionsEnabled, liveCaptionsProvider);
+                if (!result.success) {
+                  setNotices((current) => [...current, { id: String(Date.now()), text: result.error || 'Could not save live caption settings.', kind: 'error' as const, dismissible: true }].slice(-4));
+                  return;
+                }
+                setNotices((current) => [...current, { id: String(Date.now()), text: 'Live caption settings saved and applied.', kind: 'info' as const, dismissible: true }].slice(-4));
+              }}>
+                Save Settings
+              </button>
+            </div>
+          </div>
+        </div>)}
         
         {settingsTab === 'providers' && (<div className="providers-settings">
           <div className="provider-section">
@@ -1024,6 +1155,7 @@ function App() {
                   <option value="">Choose a provider...</option>
                   <option value="elevenlabs">ElevenLabs Scribe</option>
                   <option value="groq-whisper">Groq Whisper</option>
+                  <option value="assemblyai">AssemblyAI</option>
                 </select>
                 
                 {selectedPreset && (
@@ -1152,6 +1284,20 @@ function App() {
               <button onClick={() => void saveContextAsPreset()} disabled={!contextPresetName.trim()}>Save preset</button>
             </div>
           </div>}
+        </div>)}
+
+        {settingsTab === 'qa' && (<div className="qa-bank-settings">
+          <h3>Interview Q&A bank</h3>
+          <p>Import a JSON array with <code>category</code>, <code>question</code>, <code>answer</code>, and optional <code>check_before_use</code> fields. The bank stays on this device; up to three matching entries are sent to your active AI provider with relevant questions.</p>
+          <div className="qa-bank-summary" aria-live="polite">
+            <strong>{interviewQaInfo.count} stored answers</strong>
+            <span>{interviewQaInfo.categories.length} categories · {interviewQaInfo.reviewCount} flagged to verify</span>
+            {interviewQaInfo.sourceFiles.length > 0 && <span>Files: {interviewQaInfo.sourceFiles.join(', ')}</span>}
+          </div>
+          <button onClick={() => void importInterviewQa()} disabled={interviewQaBusy}>
+            {interviewQaBusy ? 'Opening file…' : interviewQaInfo.count > 0 ? 'Add or update JSON' : 'Import JSON'}
+          </button>
+          {interviewQaMessage && <p className="qa-bank-message" role="status">{interviewQaMessage}</p>}
         </div>)}
       </aside>}
 

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AudioChunk, ChatQuota, PublicAppEvent, RendererSegment, VoiceState, VoiceUiSettings } from '../shared/voiceProtocol';
 import type { ShortcutBindings } from '../shared/settings';
+import type { InterviewQaInfo, InterviewQaImportResult } from '../shared/interviewQa';
 
 export type OverlayState = {
   visible: boolean;
@@ -54,6 +55,7 @@ const overlayApi = {
   toggleVoice: (): Promise<VoiceState> => ipcRenderer.invoke('voice:toggle'),
   getVoiceState: (): Promise<VoiceState> => ipcRenderer.invoke('voice:get-state'),
   getVoiceSettings: (): Promise<VoiceUiSettings> => ipcRenderer.invoke('voice:get-ui-settings'),
+  saveLiveCaptionSettings: (enabled: boolean, provider: 'sherpa-onnx' | 'assemblyai' | 'none'): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('voice:save-live-captions', enabled, provider),
   askAboutRecentVoice: (): Promise<void> => ipcRenderer.invoke('voice:ask-recent'),
   captureOcr: (): Promise<void> => ipcRenderer.invoke('ocr:capture'),
   ocrReady: (): void => ipcRenderer.send('ocr:ready'),
@@ -61,6 +63,8 @@ const overlayApi = {
   dismissConsentReminder: (): Promise<void> => ipcRenderer.invoke('voice:dismiss-consent'),
   sendAudioChunk: (chunk: AudioChunk): void => ipcRenderer.send('voice:audio-chunk', chunk),
   sendVoiceSegment: (segment: RendererSegment): void => ipcRenderer.send('voice:segment', segment),
+  sendStreamingAudio: (samples: Float32Array, sampleRate: number): void => 
+    ipcRenderer.send('voice:streaming-audio', { samples, sampleRate }),
   reportCaptureError: (name: string): void => ipcRenderer.send('voice:capture-error', name),
   reportCaptureNotice: (text: string): void => ipcRenderer.send('voice:capture-notice', text),
   reportSpeaking: (speaking: boolean): void => ipcRenderer.send('voice:speaking', speaking),
@@ -77,6 +81,8 @@ const overlayApi = {
   saveContextPreset: (name: string, text: string): Promise<ContextPresetResult> => ipcRenderer.invoke('context:preset-save', name, text),
   loadContextPreset: (id: string): Promise<ContextPresetResult> => ipcRenderer.invoke('context:preset-load', id),
   deleteContextPreset: (id: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('context:preset-delete', id),
+  getInterviewQaInfo: (): Promise<InterviewQaInfo> => ipcRenderer.invoke('interview-qa:get'),
+  importInterviewQa: (): Promise<InterviewQaImportResult> => ipcRenderer.invoke('interview-qa:import'),
   getLlmProviders: (): Promise<LlmProvidersData> => ipcRenderer.invoke('providers:get-llm'),
   getSttProviders: (): Promise<SttProvidersData> => ipcRenderer.invoke('providers:get-stt'),
   switchLlmProvider: (profileId: string): Promise<ProviderSwitchResult> => ipcRenderer.invoke('providers:switch-llm', profileId),

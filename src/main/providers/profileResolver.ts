@@ -3,6 +3,7 @@ import type { ChatProvider, LlmProviderSettings } from './chatProvider';
 import type { SttProvider } from './sttProvider';
 import { OpenAiCompatibleChatProvider, AnthropicProvider } from './chatProvider';
 import { ElevenLabsSttProvider, OpenAiCompatibleSttProvider } from './sttProvider';
+import { AssemblyAiSttProvider } from './assemblyAiSttProvider';
 
 export class LlmProfileResolver {
   private readonly openAiProvider = new OpenAiCompatibleChatProvider();
@@ -27,8 +28,11 @@ export class LlmProfileResolver {
 export class SttProfileResolver {
   private readonly elevenLabsProvider = new ElevenLabsSttProvider();
   private readonly openAiProvider = new OpenAiCompatibleSttProvider();
+  private readonly assemblyAiProvider = new AssemblyAiSttProvider();
 
   getProvider(profile: SttProfile): SttProvider {
-    return profile.kind === 'elevenlabs' ? this.elevenLabsProvider : this.openAiProvider;
+    if (profile.kind === 'elevenlabs') return this.elevenLabsProvider;
+    if (profile.apiKeyName === 'ASSEMBLYAI_API_KEY' || /assemblyai\.com/i.test(profile.baseUrl)) return this.assemblyAiProvider;
+    return this.openAiProvider;
   }
 }

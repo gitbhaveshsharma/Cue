@@ -1,13 +1,13 @@
 {
   "name": "cue",
-  "version": "0.3.0",
+  "version": "0.3.6",
   "private": true,
   "description": "Cue - Screen Helper with voice transcription and AI chat integration",
   "main": "dist/main/index.js",
   "scripts": {
-    "predev": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json",
+    "predev": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json && node scripts/copy-phone-template.cjs",
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on tcp:127.0.0.1:5173 && cross-env OVERLAY_DEV_SERVER=http://127.0.0.1:5173 electron .\"",
-    "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json && vite build",
+    "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json && node scripts/copy-phone-template.cjs && vite build",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.preload.json --noEmit && tsc -p tsconfig.json",
     "start": "electron .",
     "test:transcript-dedup": "tsc -p tsconfig.main.json && node --test scripts/test-transcript-dedup.cjs",
@@ -20,7 +20,9 @@
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "sherpa-onnx-node": "^1.10.42",
     "tesseract.js": "^7.0.0",
+    "ws": "^8.18.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -29,6 +31,7 @@
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "@types/ws": "^8.5.13",
     "concurrently": "^9.2.0",
     "cross-env": "^10.0.0",
     "electron": "^45.8.1",
