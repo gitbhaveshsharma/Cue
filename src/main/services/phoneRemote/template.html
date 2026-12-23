@@ -141,6 +141,7 @@ button{border:0;border-radius:10px;background:#2bca88;color:#07160f;font-weight:
 <div class="actions">
 <button class="secondary" id="refresh-transcript">Refresh</button>
 <button class="secondary" id="copy-transcript">Copy</button>
+<button class="secondary" id="clear-transcript">Clear history</button>
 </div>
 <section id="phone-live-captions" class="phone-live-captions" hidden aria-label="Live captions"><h3>Live captions</h3><div id="phone-live-caption-lines"></div></section>
 <textarea class="transcript" id="transcript" readonly placeholder="Transcript will appear here"></textarea>
@@ -164,6 +165,7 @@ button{border:0;border-radius:10px;background:#2bca88;color:#07160f;font-weight:
 </div>
 <div id="ocr-status" class="state"></div>
 <textarea class="transcript" id="ocr-text" maxlength="50000" placeholder="Captured text will appear here."></textarea>
+<label for="ocr-include-transcript"><input type="checkbox" id="ocr-include-transcript"> Include recent transcript</label>
 </section>
 
 <section class="actions">
@@ -429,6 +431,15 @@ async function refreshChat(){
         label.textContent=item.source==='phone'?'Phone':item.role==='assistant'?'AI':item.source==='voice'?'Voice':'You';
         bubble.append(label);
         bubble.append(document.createTextNode(item.text));
+        if(item.meetingContext){
+          const details=document.createElement('details');
+          const summary=document.createElement('summary');
+          const lines=item.meetingContext.lines||[];
+          summary.textContent=lines.length?'OCR + transcript · '+lines.length+' lines':'OCR only · no recent transcript available';
+          details.append(summary);
+          for(const line of lines){const row=document.createElement('p');row.textContent=line.speaker+': '+line.text;details.append(row)}
+          bubble.append(details)
+        }
         chatFeed.appendChild(bubble)
       }
       lastChatSnapshot=snapshot;
@@ -466,7 +477,7 @@ async function refreshOcr(){
     else if(r){
       if(r.id!==ocrId){ocrId=r.id;ocrText.value=r.text}
       ocrStatus.textContent=r.autoSent?'Sent to AI':(r.truncated?'Text shortened · ':'')+(r.durationMs/1000).toFixed(1)+'s'
-    }else{ocrId=null;ocrStatus.textContent=s.notice||'Capture desktop'}
+    }else{ocrId=null;ocrText.value='';ocrStatus.textContent=s.notice||'Capture desktop';document.getElementById('ocr-include-transcript').checked=false}
     ocrSend.disabled=s.busy||!r||r.autoSent||!ocrText.value.trim();
     updateConnectionStatus(true)
   }catch(e){updateConnectionStatus(false);ocrStatus.textContent='Could not load OCR state'}
@@ -483,12 +494,17 @@ async function ocrAction(payload){
 document.getElementById('tab-ocr').addEventListener('click',()=>selectTab('ocr'));
 ocrCapture.addEventListener('click',()=>{ocrCapture.disabled=true;ocrStatus.textContent='Starting OCR…';void ocrAction({type:'ocrCapture'})});
 ocrText.addEventListener('input',()=>{ocrSend.disabled=ocrBusy||!ocrId||!ocrText.value.trim()});
-ocrSend.addEventListener('click',()=>{if(!ocrId||!ocrText.value.trim())return;ocrSend.disabled=true;void ocrAction({type:'ocrSend',id:ocrId,text:ocrText.value.trim()})});
+ocrSend.addEventListener('click',()=>{if(!ocrId||!ocrText.value.trim())return;ocrSend.disabled=true;const include=document.getElementById('ocr-include-transcript');void ocrAction({type:'ocrSend',id:ocrId,text:ocrText.value.trim(),includeTranscript:include.checked}).then(()=>{include.checked=false})});
 
 mode.addEventListener('change',()=>send({type:'clickThrough',enabled:mode.checked}).then(syncState));
 listen.addEventListener('click',()=>send({type:'toggleListening'}).then(()=>setTimeout(syncState,250)));
 document.getElementById('ask').addEventListener('click',()=>send({type:'askAI'}).then(()=>selectTab('chat')));
 document.getElementById('refresh-transcript').addEventListener('click',refreshTranscript);
+document.getElementById('clear-transcript').addEventListener('click',async()=>{
+  if(!confirm('Clear transcript and caption history? Listening will continue.'))return;
+  await send({type:'clearVoiceHistory'});
+  await refreshTranscript()
+});
 document.getElementById('copy-transcript').addEventListener('click',async()=>{
   await refreshTranscript();
   if(!transcript.value){status.textContent='No transcript yet';return}

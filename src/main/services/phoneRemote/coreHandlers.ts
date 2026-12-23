@@ -131,8 +131,8 @@ export async function handleCorePhoneApi(
     if (action === 'ocrCapture') callbacks.onAction({ type: 'ocrCapture' });
     else if (action === 'ocrSend' && typeof payload.id === 'string' && payload.id.length <= 80
       && typeof payload.text === 'string' && payload.text.trim().length > 0 && payload.text.length <= 50000) {
-      callbacks.onAction({ type: 'ocrSend', id: payload.id, text: payload.text });
-    } else if (action === 'toggleListening' || action === 'askAI') callbacks.onAction({ type: action });
+      callbacks.onAction({ type: 'ocrSend', id: payload.id, text: payload.text, includeTranscript: payload.includeTranscript === true });
+    } else if (action === 'toggleListening' || action === 'askAI' || action === 'clearVoiceHistory') callbacks.onAction({ type: action });
     else if (action === 'clickThrough' && typeof payload.enabled === 'boolean') callbacks.onAction({ type: 'clickThrough', enabled: payload.enabled });
     else if (action === 'scrollTo' && typeof payload.progress === 'number' && Number.isFinite(payload.progress)
       && payload.progress >= 0 && payload.progress <= 1

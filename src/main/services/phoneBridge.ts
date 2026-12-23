@@ -11,8 +11,9 @@ export type RemoteAction =
   | { type: 'clickThrough'; enabled: boolean }
   | { type: 'toggleListening' }
   | { type: 'askAI' }
+  | { type: 'clearVoiceHistory' }
   | { type: 'ocrCapture' }
-  | { type: 'ocrSend'; id: string; text: string };
+  | { type: 'ocrSend'; id: string; text: string; includeTranscript: boolean };
 
 export type PhonePairing = {
   url: string;

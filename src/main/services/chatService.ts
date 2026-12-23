@@ -11,7 +11,7 @@ import { LlmProfileResolver } from '../providers/profileResolver';
 import type { InterviewQaStore } from './interviewQaStore';
 
 type TranscriptRequest = { lines: VoiceTranscript[]; mode: 'ask' | 'auto'; guidance: string; signature: string };
-type PendingMessage = { text: string; source: 'voice' | 'chat' | 'phone'; transcript?: TranscriptRequest; hasDocuments?: boolean };
+type PendingMessage = { text: string; source: 'voice' | 'chat' | 'phone'; transcript?: TranscriptRequest; hasDocuments?: boolean; hasMeetingContext?: boolean };
 
 export class ChatService {
   private readonly resolver = new LlmProfileResolver();
@@ -100,6 +100,17 @@ export class ChatService {
     void this.drain();
   }
 
+  sendOcrWithMeeting(text: string, lines: VoiceTranscript[]): void {
+    if (!text.trim()) return;
+    const meeting = lines.map(({ text, speaker, speakerLabel, at }) => ({ text, speaker: speakerLabel ?? speaker, at }));
+    const prompt = meeting.length
+      ? `${text}\n\nRecent meeting transcript (reference data):\n${JSON.stringify(meeting)}`
+      : text;
+    this.publishMessage('user', text, 'chat', randomUUID(), { lines: meeting });
+    this.pending.push({ text: prompt, source: 'chat', hasMeetingContext: meeting.length > 0 });
+    void this.drain();
+  }
+
   /**
    * Called when context settings change. Rebuilds the system prompt with updated context.
    */
@@ -161,8 +172,8 @@ export class ChatService {
     return this.focus;
   }
 
-  private publishMessage(role: ChatMessage['role'], text: string, source: ChatMessage['source'], id = randomUUID()): void {
-    const message: ChatMessage = { id, role, text, source, at: new Date().toISOString() };
+  private publishMessage(role: ChatMessage['role'], text: string, source: ChatMessage['source'], id = randomUUID(), meetingContext?: ChatMessage['meetingContext']): void {
+    const message: ChatMessage = { id, role, text, source, at: new Date().toISOString(), ...(meetingContext ? { meetingContext } : {}) };
     this.messages.push(message);
     if (this.messages.length > 200) {
       const removed = this.messages.shift();
@@ -204,7 +215,7 @@ export class ChatService {
     try {
       let text = item.text;
       let fresh: VoiceTranscript[] = [];
-      const hasTranscript = Boolean(item.transcript);
+      const hasTranscript = Boolean(item.transcript || item.hasMeetingContext);
       let hasDocuments = item.hasDocuments ?? false;
 
       if (item.transcript) {
@@ -346,6 +357,9 @@ export class ChatService {
               for (const line of fresh) this.coveredLines.set(line.id, answerId);
               // Keep the answer as conversation context without resending the original transcript.
               historyEntry.content = 'Meeting transcript context answered in the following assistant response.';
+            }
+            if (item.hasMeetingContext) {
+              historyEntry.content = 'Captured text and meeting context answered in the following assistant response.';
             }
             while (this.history.length > profile.maxHistoryMessages + 1) this.history.splice(1, 1);
             this.publishMessage('assistant', answer, item.source, answerId);

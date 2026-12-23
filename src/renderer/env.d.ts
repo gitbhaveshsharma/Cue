@@ -22,9 +22,10 @@ declare global {
       getVoiceSettings(): Promise<VoiceUiSettings>;
       saveLiveCaptionSettings(enabled: boolean, provider: 'sherpa-onnx' | 'assemblyai' | 'none'): Promise<{ success: boolean; error?: string }>;
       askAboutRecentVoice(): Promise<void>;
+      clearVoiceHistory(): Promise<void>;
       captureOcr(): Promise<void>;
       ocrReady(): void;
-      sendOcr(id: string, text: string): Promise<boolean>;
+      sendOcr(id: string, text: string, includeTranscript: boolean): Promise<boolean>;
       dismissConsentReminder(): Promise<void>;
       sendAudioChunk(chunk: AudioChunk): void;
       sendVoiceSegment(segment: RendererSegment): void;

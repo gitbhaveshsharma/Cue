@@ -51,6 +51,7 @@ export type ChatMessage = {
   text: string;
   at: string;
   source?: 'voice' | 'chat' | 'phone';
+  meetingContext?: { lines: Array<{ text: string; speaker: string; at: string }> };
 };
 
 export type ChatQuota = {
@@ -104,6 +105,7 @@ export type AppEventMap = {
   'voice:state': VoiceState;
   'voice:speaking': boolean;
   'voice:transcript': VoiceTranscript;
+  'voice:history-cleared': undefined;
   'voice:live-caption': LiveCaptionLine;
   'voice:notice': VoiceNotice;
   'voice:capture-start': VoiceCaptureSettings;
@@ -121,6 +123,7 @@ export type PublicAppEvent =
   | { type: 'voice:state'; payload: VoiceState }
   | { type: 'voice:speaking'; payload: boolean }
   | { type: 'voice:transcript'; payload: VoiceTranscript }
+  | { type: 'voice:history-cleared'; payload: undefined }
   | { type: 'voice:live-caption'; payload: LiveCaptionLine }
   | { type: 'voice:notice'; payload: VoiceNotice }
   | { type: 'chat:message'; payload: ChatMessage }

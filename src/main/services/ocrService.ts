@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { OcrSettings } from '../../shared/settings';
-import type { AppEventMap, OcrResult, OcrSnapshot } from '../../shared/voiceProtocol';
+import type { AppEventMap, OcrResult, OcrSnapshot, VoiceTranscript } from '../../shared/voiceProtocol';
 import type { OcrProvider } from '../ocr/ocrProvider';
 import type { ScreenSource } from '../ocr/screenSource';
 import type { ChatService } from './chatService';
@@ -20,6 +20,7 @@ export class OcrService {
     private readonly chat: ChatService,
     private readonly bus: EventBus<AppEventMap>,
     private readonly isProtected: () => boolean,
+    private readonly getMeetingLines: () => VoiceTranscript[] = () => [],
   ) {}
 
   get snapshot(): OcrSnapshot {
@@ -62,7 +63,11 @@ export class OcrService {
       this.lastNotice = null;
       this.result = result;
       this.bus.emit('ocr:result', result);
-      if (this.settings.autoSend) this.sendToChat(text);
+      if (this.settings.autoSend) {
+        this.sendToChat(text);
+        this.result = null;
+        this.lastNotice = 'Sent to AI';
+      }
       if (truncated) this.notice('OCR text was shortened to the configured character limit.', 'warning');
     } catch (error: unknown) {
       const message = controller.signal.aborted
@@ -89,13 +94,17 @@ export class OcrService {
     this.chat.sendUserMessage(this.settings.promptTemplate.split('{{text}}').join(text));
   }
 
-  sendCaptured(id: string, input: string): boolean {
+  sendCaptured(id: string, input: string, includeTranscript = false): boolean {
     if (!this.result || this.result.id !== id || this.result.autoSent || !input.trim()) {
       this.notice('This OCR preview is no longer available to send.', 'warning');
       return false;
     }
-    this.result = { ...this.result, autoSent: true };
-    this.sendToChat(input);
+    this.result = null;
+    if (includeTranscript) {
+      const text = input.trim().slice(0, this.settings.maxChars);
+      this.chat.sendOcrWithMeeting(this.settings.promptTemplate.split('{{text}}').join(text), this.getMeetingLines());
+    } else this.sendToChat(input);
+    this.lastNotice = 'Sent to AI';
     this.bus.emit('ocr:sent', id);
     return true;
   }

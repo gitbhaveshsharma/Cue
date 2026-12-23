@@ -129,9 +129,10 @@ function deliverRemoteAction(action: RemoteAction): void {
     return;
   }
   if (action.type === 'ocrSend') {
-    ocrService?.sendCaptured(action.id, action.text);
+    ocrService?.sendCaptured(action.id, action.text, action.includeTranscript);
     return;
   }
+  if (action.type === 'clearVoiceHistory') { voiceService?.clearHistory(); return; }
   if (action.type === 'clickThrough') {
     setClickThrough(action.enabled);
     return;
@@ -265,6 +266,7 @@ function wireVoiceEvents(): void {
   eventBus.on('voice:state', (payload) => sendAppEvent({ type: 'voice:state', payload }));
   eventBus.on('voice:speaking', (payload) => sendAppEvent({ type: 'voice:speaking', payload }));
   eventBus.on('voice:transcript', (payload) => sendAppEvent({ type: 'voice:transcript', payload }));
+  eventBus.on('voice:history-cleared', (payload) => sendAppEvent({ type: 'voice:history-cleared', payload }));
   eventBus.on('voice:live-caption', (payload) => sendAppEvent({ type: 'voice:live-caption', payload }));
   eventBus.on('voice:notice', (payload) => sendAppEvent({ type: 'voice:notice', payload }));
   eventBus.on('chat:message', (payload) => sendAppEvent({ type: 'chat:message', payload }));
@@ -700,6 +702,11 @@ ipcMain.handle('voice:ask-recent', async (event) => {
   await voiceService.askAboutRecentLines();
 });
 
+ipcMain.handle('voice:clear-history', (event) => {
+  if (!isTrustedOverlaySender(event) || !voiceService) throw new Error('Untrusted IPC sender');
+  voiceService.clearHistory();
+});
+
 ipcMain.handle('ocr:capture', async (event) => {
   if (!isTrustedOverlaySender(event)) throw new Error('Untrusted IPC sender');
   await actionMap.ocrCapture();
@@ -715,11 +722,11 @@ ipcMain.on('ocr:ready', (event) => {
   }
 });
 
-ipcMain.handle('ocr:send', (event, id: unknown, text: unknown) => {
+ipcMain.handle('ocr:send', (event, id: unknown, text: unknown, includeTranscript: unknown) => {
   if (!isTrustedOverlaySender(event) || typeof id !== 'string' || typeof text !== 'string' || text.length > 50000) {
     throw new Error('Invalid OCR text');
   }
-  return ocrService?.sendCaptured(id, text) ?? false;
+  return ocrService?.sendCaptured(id, text, includeTranscript === true) ?? false;
 });
 
 ipcMain.handle('voice:dismiss-consent', async (event) => {
@@ -1420,6 +1427,7 @@ app.whenReady().then(async () => {
     chatService,
     eventBus,
     () => Boolean(overlay && !overlay.isDestroyed() && state.protectionRequested && overlay.isContentProtected()),
+    () => voiceService?.recentMeetingLines() ?? [],
   );
   wireVoiceEvents();
   installMediaHandlers();

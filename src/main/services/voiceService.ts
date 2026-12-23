@@ -64,6 +64,24 @@ export class VoiceService {
     return this.liveCaptions.map((line) => ({ ...line }));
   }
 
+  clearHistory(): void {
+    this.transcripts.length = 0;
+    this.liveCaptions.length = 0;
+    this.currentLiveCaptionId = null;
+    this.bus.emit('voice:history-cleared', undefined);
+  }
+
+  recentMeetingLines(): VoiceTranscript[] {
+    const limit = this.settings.current.voice.askLastLines;
+    const lastTranscriptAt = this.transcripts.at(-1)?.at ?? '';
+    const captions = this.liveCaptions.filter((line) => line.text.trim() && line.at > lastTranscriptAt).map((line): VoiceTranscript => ({
+      id: line.id, text: line.text, speaker: line.speaker,
+      ...(line.speakerLabel ? { speakerLabel: line.speakerLabel } : {}),
+      at: line.at, reason: 'silence',
+    }));
+    return [...this.transcripts, ...captions].slice(-limit).map((line) => ({ ...line }));
+  }
+
   get captureSettings(): VoiceCaptureSettings {
     const { source, mimeType, silenceThreshold, vadIntervalMs, endSilenceMs, maxUtteranceMs, maxContinuousUtteranceMs, minSpeechMs, prerollMs, analyserFftSize, restartBaseMs, restartMaxMs, restartDebounceMs } = this.settings.current.voice;
     return { source, mimeType, silenceThreshold, vadIntervalMs, endSilenceMs, maxUtteranceMs, maxContinuousUtteranceMs, minSpeechMs, prerollMs, analyserFftSize, restartBaseMs, restartMaxMs, restartDebounceMs };

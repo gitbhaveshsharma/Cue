@@ -10,7 +10,7 @@ import { markdownToHtml } from '../shared/markdown';
 import type { ShortcutBindings } from '../shared/settings';
 import type { InterviewQaInfo } from '../shared/interviewQa';
 
-type ChatFeedItem = { id: string; text: string; from: 'phone' | 'user' | 'assistant' | 'voice'; at: string };
+type ChatFeedItem = { id: string; text: string; from: 'phone' | 'user' | 'assistant' | 'voice'; at: string; meetingContext?: ChatMessage['meetingContext'] };
 
 const initialOverlayState: OverlayState = {
   visible: true,
@@ -38,6 +38,8 @@ function App() {
   const [chatQuota, setChatQuota] = useState<ChatQuota | null>(null);
   const [draft, setDraft] = useState('');
   const [ocrBusy, setOcrBusy] = useState(false);
+  const [includeOcrTranscript, setIncludeOcrTranscript] = useState(false);
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [ocrPreview, setOcrPreview] = useState<{ id: string; durationMs: number; truncated: boolean } | null>(null);
   const ocrPreviewRef = useRef(ocrPreview);
   ocrPreviewRef.current = ocrPreview;
@@ -106,6 +108,11 @@ function App() {
       if (event.type === 'voice:state') setVoiceState(event.payload);
       if (event.type === 'voice:speaking') setVoiceState((current) => ({ ...current, speaking: event.payload }));
       if (event.type === 'voice:transcript') setTranscripts((current) => [...current, event.payload].slice(-voiceSettingsRef.current.maxTranscriptLines));
+      if (event.type === 'voice:history-cleared') {
+        setTranscripts([]);
+        setLiveCaptions([]);
+        setConfirmClearHistory(false);
+      }
       if (event.type === 'voice:live-caption') {
         setLiveCaptions((current) => {
           const existing = current.findIndex((c) => c.id === event.payload.id);
@@ -135,6 +142,7 @@ function App() {
       }
       if (event.type === 'ocr:result') {
         setActiveTab('chat');
+        setIncludeOcrTranscript(false);
         if (!event.payload.autoSent) {
           setDraft(event.payload.text);
           setOcrPreview({ id: event.payload.id, durationMs: event.payload.durationMs, truncated: event.payload.truncated });
@@ -161,6 +169,7 @@ function App() {
           text: event.payload.text,
           from: event.payload.role === 'assistant' ? 'assistant' : event.payload.source === 'voice' ? 'voice' : event.payload.source === 'phone' ? 'phone' : 'user',
           at: event.payload.at,
+          meetingContext: event.payload.meetingContext,
         };
         setChatMessages((current) => current.some((message) => message.id === item.id)
           ? current.map((message) => message.id === item.id ? item : message)
@@ -230,8 +239,9 @@ function App() {
     const text = draft.trim();
     if (!text) return;
     try {
-      if (!ocrPreview || !await window.overlay.sendOcr(ocrPreview.id, text)) throw new Error('Preview unavailable');
+      if (!ocrPreview || !await window.overlay.sendOcr(ocrPreview.id, text, includeOcrTranscript)) throw new Error('Preview unavailable');
       setOcrPreview(null);
+      setIncludeOcrTranscript(false);
       setDraft('');
     } catch {
       const notice: VoiceNotice = { id: String(Date.now()), text: 'Could not send OCR text.', kind: 'error', dismissible: true };
@@ -915,7 +925,12 @@ function App() {
             <div className="message-meta"><span>{message.from === 'assistant' ? 'AI' : message.from === 'phone' ? 'PHONE' : message.from === 'voice' ? 'VOICE' : 'YOU'}</span><time>{formatTime(message.at)}</time></div>
               {message.from === 'assistant'
                 ? <div className="bubble markdown" dangerouslySetInnerHTML={{ __html: markdownToHtml(message.text) }} />
-                : <div className="bubble">{message.text}</div>}
+                : <div className="bubble">{message.text}
+                  {message.meetingContext && <details className="meeting-context">
+                    <summary>{message.meetingContext.lines.length ? `OCR + transcript · ${message.meetingContext.lines.length} lines` : 'OCR only · no recent transcript available'}</summary>
+                    {message.meetingContext.lines.map((line, index) => <p key={index}><strong>{line.speaker}</strong> {line.text}</p>)}
+                  </details>}
+                </div>}
           </article>
         ))}
       </section>}
@@ -923,10 +938,15 @@ function App() {
       {activeTab === 'transcript' ? <div className="transcript-actions">
         <button disabled={transcripts.length === 0 && liveCaptions.length === 0} onClick={() => void window.overlay.askAboutRecentVoice()}>Ask AI about recent lines</button>
         <button disabled={transcripts.length === 0} onClick={() => void copyTranscripts()}>{copyStatus || 'Copy'}</button>
+        {confirmClearHistory ? <>
+          <button onClick={() => void window.overlay.clearVoiceHistory().catch(() => setConfirmClearHistory(false))}>Confirm clear</button>
+          <button onClick={() => setConfirmClearHistory(false)}>Cancel</button>
+        </> : <button disabled={transcripts.length === 0 && liveCaptions.length === 0} onClick={() => setConfirmClearHistory(true)}>Clear history</button>}
       </div> : <>
       {ocrPreview && <section className="ocr-preview" aria-label="Captured text">
         <div className="ocr-preview-heading"><strong>Captured text</strong><span>{(ocrPreview.durationMs / 1000).toFixed(1)}s{ocrPreview.truncated ? ' · shortened' : ''}</span></div>
         <textarea value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="Edit captured text" />
+        <label><input type="checkbox" checked={includeOcrTranscript} onChange={(event) => setIncludeOcrTranscript(event.target.checked)} /> Include recent transcript</label>
         <div className="ocr-preview-actions"><button onClick={() => { setOcrPreview(null); setDraft(''); }}>Discard</button><button disabled={!draft.trim()} onClick={() => void sendOcrToAi()}>Send to AI</button></div>
       </section>}
       <form className="composer" onSubmit={ocrPreview ? (event) => { event.preventDefault(); void sendOcrToAi(); } : sendDesktopMessage}>
